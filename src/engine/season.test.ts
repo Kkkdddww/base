@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runDraft } from './draft.ts'
+import { draftStory, runDraft } from './draft.ts'
 import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { createRng } from './rng.ts'
 import { dailyCandidates, isGem, laterCandidates, pickByCurrent, pickByPotential, reputationFromRank } from './school.ts'
@@ -296,6 +296,7 @@ describe('전학 (§7.4, v0.1 simple version)', () => {
   it('a window opens only for January and August, with one high ceiling and decoys', { timeout: 60_000 }, () => {
     const s = newGame(DATE, 21)
     let windows = 0
+    let decoyLooksBetter = 0
     while (!s.finished) {
       const { month } = currentMonth(s)
       if (s.transferOffers) {
@@ -311,12 +312,14 @@ describe('전학 (§7.4, v0.1 simple version)', () => {
           expect(startersOf(autoLineup(o.school.players)).has(o.player.id)).toBe(false)
           if (o !== gems[0]) expect(currentPotential(o.player)).toBeLessThan(TRANSFER.decoyMaxPotential)
         }
+        if (offers.some((o) => o !== gems[0] && currentOverall(o.player) > currentOverall(gems[0].player))) decoyLooksBetter++
       } else {
         expect([1, 8]).not.toContain(month)
       }
       step(s)
     }
     expect(windows).toBe(6)
+    expect(decoyLooksBetter).toBeGreaterThanOrEqual(5) // the ceiling is not also the best player today
   })
 
   it('taking a player moves them, closes the window and benches them for 3 months', () => {
@@ -364,5 +367,19 @@ describe('전학 (§7.4, v0.1 simple version)', () => {
       diff += strength(true) - strength(false)
     }
     expect(diff / 6).toBeGreaterThan(1)
+  })
+})
+
+describe('draft card story (§10)', () => {
+  it('four lines for every user 3rd-year', { timeout: 30_000 }, () => {
+    const s = newGame(DATE, 31)
+    playTo(s, 7)
+    expect(s.draftHistory.length).toBeGreaterThan(0)
+    for (const d of s.draftHistory) {
+      const lines = draftStory(d, s.alumni.find((p) => p.id === d.playerId))
+      expect(lines).toHaveLength(4)
+      expect(lines.every((l) => l.length > 5)).toBe(true)
+      expect(lines[3]).toContain(d.pick !== null ? '라운드' : '대학')
+    }
   })
 })

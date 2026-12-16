@@ -216,7 +216,8 @@ export const SCOUT_INTEREST = [
 /**
  * January and August windows. At the end of the month before, bench players (1st/2nd-years) of other
  * schools ask to move; the user may take one per window. One has a high ceiling (≥ gemPotential,
- * a pitcher with `gemPitcherShare`), the others are decoys: better now, ceiling below decoyMaxPotential.
+ * a pitcher with `gemPitcherShare`, from the less-developed half), the others are decoys: at least
+ * `decoyLead` better now, ceiling below decoyMaxPotential.
  * A transfer cannot play official games for `ineligibleMonths` months (the window month counts).
  */
 export const TRANSFER = {
@@ -225,5 +226,19 @@ export const TRANSFER = {
   gemPotential: 78,
   gemPitcherShare: 0.5,
   decoyMaxPotential: 65,
+  /** Decoys look at least this much better now than the high ceiling. */
+  decoyLead: 3,
   ineligibleMonths: 3,
+} as const
+
+// ── Display labels (shared by the engine's report lines and the UI) ──
+export const POSITION_LABEL = {
+  P: '투수', C: '포수', '1B': '1루수', '2B': '2루수', '3B': '3루수', SS: '유격수', LF: '좌익수', CF: '중견수', RF: '우익수', DH: '지명타자',
+} as const
+export const POSITION_SHORT = {
+  P: '투', C: '포', '1B': '1루', '2B': '2루', '3B': '3루', SS: '유격', LF: '좌익', CF: '중견', RF: '우익', DH: '지타',
+} as const
+export const STAT_LABEL = {
+  contact: '컨택', power: '파워', defense: '수비', speed: '주루', arm: '어깨',
+  velo: '구속', control: '제구', breaking: '변화구', stamina: '체력',
 } as const

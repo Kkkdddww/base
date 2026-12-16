@@ -122,12 +122,17 @@ function makeTransferOffers(state: GameState): { playerId: string; schoolId: str
     const starters = startersOf(autoLineup(s.players))
     for (const p of s.players) if (p.schoolYear <= 2 && !starters.has(p.id)) bench.push({ p, s })
   }
-  const gems = shuffle(rng, bench.filter((x) => currentPotential(x.p) >= TRANSFER.gemPotential))
+  // The high ceiling comes from the less-developed half of the candidates, so it doesn't also look best now.
+  const allGems = bench.filter((x) => currentPotential(x.p) >= TRANSFER.gemPotential)
+    .sort((a, b) => currentOverall(a.p) - currentOverall(b.p))
+  const gems = shuffle(rng, allGems.slice(0, Math.max(1, Math.ceil(allGems.length / 2))))
   const wantPitcher = rng.next() < TRANSFER.gemPitcherShare
   const gem = gems.find((x) => (x.p.position === 'P') === wantPitcher) ?? gems[0]
+  // Decoys: lower ceilings that look better than the gem today (fallback: the most developed).
   const decoyPool = bench.filter((x) => currentPotential(x.p) < TRANSFER.decoyMaxPotential)
     .sort((a, b) => currentOverall(b.p) - currentOverall(a.p))
-  const decoys = shuffle(rng, decoyPool.slice(0, Math.max(TRANSFER.decoys, Math.ceil(decoyPool.length / 5))))
+  const better = gem ? decoyPool.filter((x) => currentOverall(x.p) >= currentOverall(gem.p) + TRANSFER.decoyLead) : []
+  const decoys = shuffle(rng, better.length >= TRANSFER.decoys ? better : decoyPool.slice(0, TRANSFER.decoys * 3))
     .slice(0, TRANSFER.decoys)
   return shuffle(rng, [...(gem ? [gem] : []), ...decoys]).map((x) => ({ playerId: x.p.id, schoolId: x.s.id }))
 }
@@ -303,7 +308,7 @@ export function advanceMonth(state: GameState): MonthReport {
     const picks = runDraft(rng, state.schools)
     const mine = picks.filter((d) => d.schoolId === user.id)
     report.draft = mine
-    state.draftHistory.push(...mine)
+    state.draftHistory.push(...mine.map((d) => ({ ...d, runYear })))
     const drafted = mine.filter((d) => d.pick !== null)
     report.lines.push(drafted.length > 0
       ? `프로 드래프트: ${drafted.map((d) => `${d.name} ${d.round}라운드`).join(', ')}`

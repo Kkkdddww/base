@@ -1,22 +1,80 @@
-import { useState } from 'react'
-import { kstDateSeed } from './engine/rng.ts'
+// Screens (CLAUDE.md §2 v0.1, §10): lobby, then four tabs with full-screen pages on top.
 
-// Placeholder until the screens in CLAUDE.md §2 (v0.1) are built.
+import { useEffect, useMemo, useState } from 'react'
+import { Icon, type IconName } from './ui/components/Icon.tsx'
+import { GameProvider } from './ui/game.tsx'
+import { useGame } from './ui/gameContext.ts'
+import { NavCtx, type Nav, type Page, type Tab } from './ui/nav.tsx'
+import { DraftCard } from './ui/screens/DraftCard.tsx'
+import { Freshmen } from './ui/screens/Freshmen.tsx'
+import { Lobby } from './ui/screens/Lobby.tsx'
+import { Office } from './ui/screens/Office.tsx'
+import { PlayerCard } from './ui/screens/PlayerCard.tsx'
+import { Records } from './ui/screens/Records.tsx'
+import { Roster } from './ui/screens/Roster.tsx'
+import { Scout } from './ui/screens/Scout.tsx'
+
 export default function App() {
-  const [seed] = useState(() => kstDateSeed(new Date()))
   return (
-    <main style={{ display: 'grid', gap: 'var(--space-4)' }}>
-      <h1 style={{ fontSize: 'var(--fs-title)', fontWeight: 800, margin: 0 }}>야구부 감독 (가제)</h1>
-      <section className="card" style={{ display: 'grid', gap: 'var(--space-3)' }}>
-        <p style={{ margin: 0, color: 'var(--color-text-sub)' }}>오늘의 신입생 시드</p>
-        <p style={{ margin: 0, fontSize: 'var(--fs-display)', fontWeight: 800 }}>{seed}</p>
-        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-          <span className="chip chip--primary">잠재력 A</span>
-          <span className="chip chip--warn">각성</span>
-          <span className="chip chip--danger">불만</span>
-        </div>
-      </section>
-      <button className="btn-primary" type="button">감독 부임하기</button>
-    </main>
+    <GameProvider>
+      <Screens />
+    </GameProvider>
+  )
+}
+
+const TABS: [Tab, string, IconName][] = [
+  ['office', '감독실', 'office'],
+  ['roster', '선수단', 'team'],
+  ['scout', '스카우트', 'scout'],
+  ['records', '기록', 'records'],
+]
+
+function Screens() {
+  const g = useGame()
+  if (!g.save) return <Lobby />
+  // Keyed by run: a new run starts with fresh navigation.
+  return <RunScreens key={g.save.runId} />
+}
+
+function RunScreens() {
+  const g = useGame()
+  const [tab, setTab] = useState<Tab>('office')
+  const [stack, setStack] = useState<Page[]>([])
+
+  const nav = useMemo<Nav>(() => ({
+    tab,
+    setTab: (t) => { setStack([]); setTab(t) },
+    push: (p) => setStack((s) => [...s, p]),
+    back: () => setStack((s) => s.slice(0, -1)),
+  }), [tab])
+
+  // New screen → start at the top.
+  useEffect(() => { window.scrollTo(0, 0) }, [tab, stack.length])
+
+  const page = stack[stack.length - 1]
+  return (
+    <NavCtx.Provider value={nav}>
+      {g.saveFailed && <p className="callout callout--warn p" role="status">기기 저장 공간이 부족해 진행이 저장되지 않았다.</p>}
+      {page ? (
+        page.kind === 'player' ? <PlayerCard key={page.id} id={page.id} />
+          : page.kind === 'draft' ? <DraftCard playerId={page.playerId} />
+            : <Freshmen />
+      ) : (
+        <>
+          {tab === 'office' && <Office />}
+          {tab === 'roster' && <Roster />}
+          {tab === 'scout' && <Scout />}
+          {tab === 'records' && <Records />}
+          <nav className="tabbar" aria-label="메뉴">
+            {TABS.map(([t, label, icon]) => (
+              <button key={t} type="button" className={`tabbar__item ${tab === t ? 'tabbar__item--on' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => nav.setTab(t)}>
+                <Icon name={icon} />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
+    </NavCtx.Provider>
   )
 }

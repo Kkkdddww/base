@@ -1,0 +1,232 @@
+// 선수 카드 (§10-5): current vs ceiling, ceiling by position, stat bars, growth graph and scenes
+// (the §9 clues), training direction, starter/ace, position change with its adaptation months.
+
+import { useState } from 'react'
+import { track } from '../../analytics/index.ts'
+import { POSITION_LABEL, STAT_LABEL, TRANSFER } from '../../engine/constants.ts'
+import { adaptationMonths, changePosition, recommendedFocus } from '../../engine/growth.ts'
+import { currentGrade, potentialGrade, potentialsByPosition } from '../../engine/player.ts'
+import { currentMonth, isEligible, transferOffers, userSchool } from '../../engine/season.ts'
+import { BAT_STATS, PITCH_STATS, type FieldPos, type Player, type Stat } from '../../engine/types.ts'
+import { Chip, Sheet, StatBar, TopBar } from '../components/common.tsx'
+import { Icon } from '../components/Icon.tsx'
+import { ALL_POSITIONS, gradeNow, gradePot, openPositions } from '../format.ts'
+import { useRun } from '../gameContext.ts'
+import { useNav } from '../nav.tsx'
+import { findPlayer, isOwn } from '../players.ts'
+
+export function PlayerCard({ id }: { id: string }) {
+  const g = useRun()
+  const nav = useNav()
+  const s = g.state
+  const p = findPlayer(s, id)
+  const [target, setTarget] = useState<FieldPos | 'P' | null>(null)
+  const [confirm, setConfirm] = useState(false)
+
+  if (!p) {
+    return (
+      <main className="app app--bare stack">
+        <TopBar title="선수" onBack={nav.back} />
+        <p className="p muted">이 선수는 더 이상 명단에 없다.</p>
+      </main>
+    )
+  }
+
+  const own = isOwn(s, p.id)
+  const isOffer = transferOffers(s).some((o) => o.player.id === p.id)
+  const unlocked = g.save.unlocked.includes(p.id)
+  const open = openPositions(p)
+  const pots = potentialsByPosition(p)
+  const { month } = currentMonth(s)
+  const pitcher = p.position === 'P'
+  const stats: readonly Stat[] = pitcher ? PITCH_STATS : BAT_STATS
+  const set = (k: Stat) => (pitcher ? p.pitch[k as keyof Player['pitch']] : p.bat[k as keyof Player['bat']])
+  const mineGrade = gradePot(p)
+
+  const unlock = () => {
+    track('ad_button_click', { placement: isOffer ? 'transfer_other_positions' : 'locked_position' })
+    g.act((_st, save) => { if (!save.unlocked.includes(p.id)) save.unlocked.push(p.id) })
+  }
+
+  const doConvert = () => {
+    if (!target) return
+    g.act((st) => {
+      const me = findPlayer(st, p.id)!
+      changePosition(me, target, currentMonth(st).month)
+      st.pinnedStarters = st.pinnedStarters.filter((x) => x !== me.id)
+      if (st.aceId === me.id && target !== 'P') st.aceId = null
+    }, 'position_change')
+    setConfirm(false)
+    setTarget(null)
+  }
+
+  const setFocus = (focus: Stat[]) => g.act((st) => { findPlayer(st, p.id)!.focus = focus }, 'training')
+  const toggleFocus = (k: Stat) => {
+    const cur = p.focus.filter((x) => stats.includes(x))
+    setFocus(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].slice(-2))
+  }
+
+  const pinned = s.pinnedStarters.includes(p.id)
+  const ace = s.aceId === p.id
+
+  return (
+    <main className="app app--bare stack-lg">
+      <TopBar title={p.name} onBack={nav.back} />
+      <div className="hstack" style={{ flexWrap: 'wrap' }}>
+        <Chip tone="plain">{p.schoolYear}학년</Chip>
+        <Chip tone="plain">{POSITION_LABEL[p.position]}</Chip>
+        {p.adaptation && <Chip tone="warn">{POSITION_LABEL[p.adaptation.to]} 적응 {p.adaptation.elapsed}/{p.adaptation.months}개월</Chip>}
+        {p.transfer && <Chip tone="plain">{p.transfer.from}에서 전학</Chip>}
+        {p.transfer && !isEligible(s, p) && <Chip tone="danger">출전 정지 {p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월</Chip>}
+        {pinned && <Chip>주전 고정</Chip>}
+        {ace && <Chip>에이스</Chip>}
+      </div>
+
+      <section className="big-grades">
+        <div className="big-grade"><div className="big-grade__label">현재</div><div className="big-grade__value">{gradeNow(p)}</div></div>
+        <div className="big-grade big-grade--pot"><div className="big-grade__label">최대 잠재력</div><div className="big-grade__value">{mineGrade}</div></div>
+      </section>
+
+      <section className="card stack">
+        <div className="spread">
+          <h2 className="h2">포지션별 잠재력</h2>
+          {own && <span className="faint">눌러서 전향 검토</span>}
+        </div>
+        <div className="pos-grid">
+          {ALL_POSITIONS.map((pos) => {
+            const visible = pos === p.position || open.has(pos) || unlocked
+            const grade = potentialGrade(pots[pos])
+            const better = visible && pos !== p.position && gradeRank(grade) < gradeRank(mineGrade)
+            const cls = ['pos-cell', pos === p.position && 'pos-cell--current', target === pos && 'pos-cell--target', better && 'pos-cell--better', !visible && 'pos-cell--locked']
+              .filter(Boolean).join(' ')
+            return (
+              <button key={pos} type="button" className={cls} disabled={!visible || !own || pos === p.position}
+                onClick={() => setTarget(target === pos ? null : pos)} aria-label={`${POSITION_LABEL[pos]} ${visible ? grade : '잠김'}`}>
+                <span className="pos-cell__label">{POSITION_LABEL[pos]}</span>
+                <span className="pos-cell__grade">{visible ? grade : <Icon name="lock" size={18} />}</span>
+              </button>
+            )
+          })}
+        </div>
+        {!unlocked && ALL_POSITIONS.some((pos) => pos !== p.position && !open.has(pos)) && (
+          <button type="button" className="btn-small" onClick={unlock}>다른 포지션 잠재력 보기 · 광고</button>
+        )}
+        {target && own && (
+          <p className="callout p">
+            {POSITION_LABEL[target]}로 바꾸면 적응에 {adaptationMonths(p.position, target, month)}개월이 걸린다.
+            적응하는 동안은 수비가 잠시 떨어진다.
+            {[12, 1, 2].includes(month) ? ' 동계훈련이라 한 달 짧다.' : ' 12~2월 동계훈련에 시작하면 한 달 짧다.'}
+          </p>
+        )}
+      </section>
+
+      <section className="card stack">
+        <h2 className="h2">능력치</h2>
+        <p className="p faint">진한 막대는 지금, 연한 막대는 이 능력치가 클 수 있는 끝.</p>
+        {stats.map((k) => {
+          const v = set(k)
+          return <StatBar key={k} label={STAT_LABEL[k]} cur={v.cur} cap={v.cap} grade={currentGrade(v.cur)} />
+        })}
+      </section>
+
+      {own && <GrowthCard p={p} />}
+
+      {own && (
+        <section className="card stack">
+          <div className="spread">
+            <h2 className="h2">훈련 방향</h2>
+            <button type="button" className="btn-text" onClick={() => setFocus(recommendedFocus(p))}>추천</button>
+          </div>
+          <p className="p faint">고른 능력치(최대 2개)는 1.5배, 나머지는 0.75배로 큰다. 클 수 있는 끝은 그대로다.</p>
+          <div className="toggle-chips">
+            {stats.map((k) => (
+              <button key={k} type="button" className={`btn-small ${p.focus.includes(k) ? 'btn-small--on' : ''}`} aria-pressed={p.focus.includes(k)} onClick={() => toggleFocus(k)}>
+                {STAT_LABEL[k]}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {own && (
+        <section className="card stack">
+          <h2 className="h2">기용</h2>
+          {pitcher ? (
+            <button type="button" className={`btn-small ${ace ? 'btn-small--on' : ''}`} aria-pressed={ace}
+              onClick={() => g.act((st) => { st.aceId = ace ? null : p.id }, 'ace')}>
+              {ace ? '에이스 지정됨 · 해제' : '에이스로 지정'}
+            </button>
+          ) : (
+            <button type="button" className={`btn-small ${pinned ? 'btn-small--on' : ''}`} aria-pressed={pinned}
+              onClick={() => g.act((st) => { st.pinnedStarters = pinned ? st.pinnedStarters.filter((x) => x !== p.id) : [...st.pinnedStarters, p.id] }, 'starter')}>
+              {pinned ? '주전 고정됨 · 해제' : `${POSITION_LABEL[p.position]} 주전으로 고정`}
+            </button>
+          )}
+          <p className="p faint">벤치에 앉은 달은 성장이 0.8배다.</p>
+        </section>
+      )}
+
+      {own && target && (
+        <div className="sticky-bottom">
+          <button type="button" className="btn-primary" onClick={() => setConfirm(true)}>{POSITION_LABEL[target]}로 전향하기</button>
+        </div>
+      )}
+
+      {confirm && target && (
+        <Sheet title={`${p.name}, ${POSITION_LABEL[target]}로`} onClose={() => setConfirm(false)}>
+          <p className="p muted">
+            적응 {adaptationMonths(p.position, target, month)}개월. {MONTHS_WARN.includes(month) ? '이번 달 대회에 낮아진 수비로 뛴다.' : ''}
+            {target === 'P' ? ' 투수로 바꾸면 타자 능력은 더 크지 않는다.' : p.position === 'P' ? ' 타자로 바꾸면 투수 능력은 더 크지 않는다.' : ''}
+          </p>
+          <button type="button" className="btn-primary" onClick={doConvert}>전향하기</button>
+          <button type="button" className="btn-text" onClick={() => setConfirm(false)}>취소</button>
+        </Sheet>
+      )}
+    </main>
+  )
+}
+
+const MONTHS_WARN: number[] = [4, 5, 6, 7, 10]
+const gradeRank = (g: string) => 'SABCDEF'.indexOf(g)
+
+function GrowthCard({ p }: { p: Player }) {
+  const { state: s } = useRun()
+  const gains = p.career.monthlyGain.slice(-12)
+  if (gains.length === 0) {
+    return (
+      <section className="card stack">
+        <h2 className="h2">월간 성장</h2>
+        <p className="p faint">한 달이 지나면 성장 기록이 쌓인다.</p>
+      </section>
+    )
+  }
+  const peers = userSchool(s).players.filter((q) => q.id !== p.id && q.schoolYear === p.schoolYear && gradePot(q) === gradePot(p) && q.career.monthlyGain.length > 0)
+  const peerAvg = peers.length
+    ? peers.reduce((a, q) => a + avg(q.career.monthlyGain.slice(-gains.length)), 0) / peers.length
+    : null
+  const max = Math.max(...gains, peerAvg ?? 0, 0.5)
+  const clues = s.clues.filter((c) => c.playerId === p.id).slice(-4).reverse()
+  return (
+    <section className="card stack">
+      <div className="spread">
+        <h2 className="h2">월간 성장</h2>
+        {peerAvg !== null && <span className="faint">점선: 같은 학년·잠재력 {peers.length}명 평균</span>}
+      </div>
+      <div className="bars" role="img" aria-label="최근 월별 성장폭">
+        {Array.from({ length: 12 }, (_, i) => {
+          const v = gains[i - (12 - gains.length)]
+          return <span key={i} className="bars__bar" style={{ height: v === undefined ? 0 : `${(Math.max(0, v) / max) * 100}%`, opacity: v === undefined ? 0 : 1 }} />
+        })}
+        {peerAvg !== null && <span className="bars__ref" style={{ bottom: `${(peerAvg / max) * 100}%` }} />}
+      </div>
+      {clues.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="faint">최근에 본 장면</span>
+          {clues.map((c, i) => <p key={i} className="scene">{c.runYear}년차 {c.month}월 · {c.text.replace(`${p.name}: `, '')}</p>)}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)

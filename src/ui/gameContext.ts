@@ -1,0 +1,37 @@
+// Game store context and hooks (the provider is in game.tsx).
+
+import { createContext, useContext } from 'react'
+import type { DecisionType } from '../analytics/index.ts'
+import type { GameState, MonthReport } from '../engine/season.ts'
+import type { LoadResult, Save } from './storage.ts'
+
+export interface GameApi {
+  save: Save | null
+  state: GameState | null
+  /** Reports produced by the last "다음 달로" / skip, oldest first. */
+  lastReports: MonthReport[]
+  saveFailed: boolean
+  load: () => LoadResult
+  start: () => void
+  resume: (save: Save) => void
+  quit: () => void
+  /** Mutate the state (engine call), autosave, and record the decision type if given. */
+  act: (fn: (s: GameState, save: Save) => void, decision?: DecisionType) => void
+  /** One month, or until the next tournament month / pending choice when `skip`. */
+  advance: (skip: boolean) => void
+}
+
+export const GameCtx = createContext<GameApi | null>(null)
+
+export function useGame(): GameApi {
+  const v = useContext(GameCtx)
+  if (!v) throw new Error('GameProvider missing')
+  return v
+}
+
+/** Inside a run: state and save exist. */
+export function useRun(): GameApi & { state: GameState; save: Save } {
+  const g = useGame()
+  if (!g.state || !g.save) throw new Error('no run')
+  return g as GameApi & { state: GameState; save: Save }
+}
