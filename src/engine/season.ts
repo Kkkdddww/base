@@ -8,7 +8,7 @@ import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draf
 import { applyMonthlyGrowth } from './growth.ts'
 import { createRng, deriveSeed } from './rng.ts'
 import {
-  aiFreshmen, autoLineup, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates,
+  aiFreshmen, autoLineup, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
   pickByCurrent, startersOf, type Region, type School,
 } from './school.ts'
 import { teamStrength } from './strength.ts'
@@ -52,6 +52,8 @@ export interface GameState {
   schools: School[]
   /** Freshman candidates waiting for the user's choice (§4.7). Time can't pass while set. */
   freshmanCandidates: Player[] | null
+  /** Reputation 0–1 that shaped the pending/last candidates (§4.7). */
+  reputation: number
   /** User's designated ace (§7.1 June). null = auto. */
   aceId: string | null
   /** Players the user fixed as starters at their position (§7.1 April "주전 확정"). */
@@ -139,6 +141,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     monthIndex: 0,
     schools,
     freshmanCandidates: cands,
+    reputation: 0,
     aceId: null,
     pinnedStarters: [],
     battingOrder: null,
@@ -262,7 +265,8 @@ export function advanceMonth(state: GameState): MonthReport {
       for (const p of s.players) p.schoolYear = Math.min(3, p.schoolYear + 1) as SchoolYear
       if (!s.isUser) s.players.push(...aiFreshmen(rng, s))
     }
-    state.freshmanCandidates = laterCandidates(state.runSeed, runYear + 1)
+    state.reputation = reputationFromRank(state.rank[user.id])
+    state.freshmanCandidates = laterCandidates(state.runSeed, runYear + 1, state.reputation)
     state.lastPoints = state.points
     state.points = {}
     state.aceId = null

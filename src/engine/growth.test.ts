@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { monthAt } from './calendar.ts'
 import { makePlayer } from './fixtures.ts'
-import { adaptationMonths, applyMonthlyGrowth, baseModifier, changePosition, grownValue } from './growth.ts'
+import { adaptationMonths, applyMonthlyGrowth, baseModifier, changePosition, grownValue, recommendedFocus } from './growth.ts'
 import { currentGrade, realization } from './player.ts'
 import type { GrowthType, Player, SchoolYear } from './types.ts'
 
@@ -121,5 +121,19 @@ describe('position change (§4.5)', () => {
     expect(p.adaptation).toEqual({ to: 'CF', months: 3, elapsed: 0 })
     for (const m of [7, 8, 9] as const) applyMonthlyGrowth(p, { month: m, starter: true })
     expect(p.adaptation).toBeNull()
+  })
+})
+
+describe('recommended training direction', () => {
+  it('picks the stats with the most team strength left to gain', () => {
+    const b = makePlayer({ position: 'SS', bat: { contact: { start: 20, cur: 20, cap: 80 }, arm: { start: 20, cur: 20, cap: 90 } } })
+    expect(recommendedFocus(b)[0]).toBe('contact') // arm has no weight in team strength
+    expect(recommendedFocus(b)).not.toContain('arm')
+    const p = makePlayer({ position: 'P', pitch: { control: { start: 20, cur: 20, cap: 80 } } })
+    expect(recommendedFocus(p)).toEqual(['control'])
+  })
+
+  it('is empty when nothing is left to grow', () => {
+    expect(recommendedFocus(makePlayer())).toEqual([])
   })
 })

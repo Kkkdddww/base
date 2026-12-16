@@ -80,6 +80,16 @@ export const CANDIDATE_POTENTIAL: PotentialDistribution = { S: 0.06, A: 0.20, B:
 export const CANDIDATE_CURRENT: Record<'S' | 'A' | 'B' | 'C' | 'D', readonly [number, number]> = {
   S: [18, 28], A: [18, 29], B: [22, 32], C: [26, 36], D: [28, 38],
 }
+/**
+ * Reputation (§4.7): last season's national rank lifts next year's candidates. 0 at rank ≥ fromRank,
+ * 1 at rank ≤ fullRank, linear between. Potential mix moves toward `top`; current ranges shift up.
+ */
+export const REPUTATION = {
+  fromRank: 64,
+  fullRank: 24,
+  top: { S: 0.14, A: 0.30, B: 0.30, C: 0.18, D: 0.08 } as PotentialDistribution,
+  currentBonus: 8,
+} as const
 
 // ── §5 Growth ───────────────────────────────────────────────
 export const GROWTH = {

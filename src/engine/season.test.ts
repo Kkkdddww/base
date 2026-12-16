@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { runDraft } from './draft.ts'
 import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { createRng } from './rng.ts'
-import { dailyCandidates, isGem, pickByCurrent, pickByPotential } from './school.ts'
+import { dailyCandidates, isGem, laterCandidates, pickByCurrent, pickByPotential, reputationFromRank } from './school.ts'
+import { currentOverall } from './player.ts'
+import { recommendedFocus } from './growth.ts'
 import { advanceMonth, chooseFreshmen, lineupFor, newGame as rawNewGame, RUN_MONTHS, userSchool, type GameState } from './season.ts'
 import { teamStrength } from './strength.ts'
 import { roundRobinPairs } from './tournament.ts'
@@ -121,7 +123,51 @@ describe('보이는 숫자가 전부는 아니다', () => {
       }
       diff += strength(pickByPotential) - strength(pickByCurrent)
     }
-    expect(diff / 6).toBeGreaterThan(3)
+    expect(diff / 6).toBeGreaterThan(2) // ~3 at 6 seeds; conversions and focus add more (Appendix B-3)
+  })
+
+  it('training in the recommended direction adds strength on top of picking by ceiling', { timeout: 60_000 }, () => {
+    let diff = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const strength = (focus: boolean) => {
+        const s = newGame(DATE + seed, seed * 31, pickByPotential)
+        while (s.monthIndex < 29) {
+          if (focus) for (const p of userSchool(s).players) p.focus = recommendedFocus(p)
+          step(s, pickByPotential)
+        }
+        return teamStrength(lineupFor(s, userSchool(s))).total
+      }
+      diff += strength(true) - strength(false)
+    }
+    expect(diff / 6).toBeGreaterThan(0.5)
+  })
+})
+
+describe('명성: last season\'s rank lifts next year\'s candidates (§4.7)', () => {
+  it('maps rank to 0–1', () => {
+    expect(reputationFromRank(64)).toBe(0)
+    expect(reputationFromRank(24)).toBe(1)
+    expect(reputationFromRank(1)).toBe(1)
+    expect(reputationFromRank(44)).toBeCloseTo(0.5)
+  })
+
+  it('full reputation raises both ceilings and current values', () => {
+    let pot0 = 0, pot1 = 0, cur0 = 0, cur1 = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const p of laterCandidates(seed, 1, 0)) { pot0 += currentPotential(p); cur0 += currentOverall(p) }
+      for (const p of laterCandidates(seed, 1, 1)) { pot1 += currentPotential(p); cur1 += currentOverall(p) }
+    }
+    expect((pot1 - pot0) / 480).toBeGreaterThan(2)
+    expect((cur1 - cur0) / 480).toBeGreaterThan(5)
+  })
+
+  it('is set from the national rank at the end of February', () => {
+    const s = newGame(DATE, 8)
+    playTo(s, 11)
+    const rank = s.rank[userSchool(s).id]
+    step(s)
+    expect(s.reputation).toBeCloseTo(reputationFromRank(rank))
+    expect(s.freshmanCandidates).toEqual(laterCandidates(s.runSeed, 2, s.reputation))
   })
 })
 

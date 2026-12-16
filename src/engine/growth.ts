@@ -1,7 +1,7 @@
 // Monthly growth and position changes (CLAUDE.md §5, §4.5).
 // Functions here mutate the player in place: the season loop owns the state.
 
-import { ADAPTATION, GROWTH, POSITION_GROUP } from './constants.ts'
+import { ADAPTATION, BATTING_WEIGHTS, GROWTH, PITCHER_WEIGHTS, POSITION_GROUP, STRENGTH_WEIGHTS } from './constants.ts'
 import { realization } from './player.ts'
 import {
   BAT_STATS, PITCH_STATS,
@@ -106,4 +106,30 @@ export function changePosition(p: Player, to: Position, month: Month): void {
   p.conversions.push({ from: p.position, to })
   p.position = to
   p.adaptation = months > 0 ? { to, months, elapsed: 0 } : null
+}
+
+/** Each stat's weight in team strength for this player's role (§6.1): what the "추천 훈련" button trains. */
+function strengthWeight(p: Player, stat: Stat): number {
+  if (p.position === 'P') return (PITCHER_WEIGHTS as Record<string, number>)[stat] ?? 0
+  const W = STRENGTH_WEIGHTS
+  const bat = (BATTING_WEIGHTS as Record<string, number>)[stat]
+  if (bat !== undefined) return (W.batting * bat) / 9
+  return stat === 'defense' && p.position !== 'DH' ? W.defense / 8 : 0
+}
+
+/**
+ * Recommended training direction (§5): the two stats with the most team strength left to gain,
+ * (growth target − current) × strength weight. Focus only speeds growth; the target is unchanged.
+ */
+export function recommendedFocus(p: Player, count = 2): Stat[] {
+  const r = realization(p)
+  const stats: readonly Stat[] = p.position === 'P' ? PITCH_STATS : BAT_STATS
+  const value = (s: StatValue) => s.start + (s.cap - s.start) * r - s.cur
+  const sets = p.position === 'P' ? p.pitch : p.bat
+  return [...stats]
+    .map((k) => ({ k, gain: strengthWeight(p, k) * value((sets as Record<string, StatValue>)[k]) }))
+    .filter((x) => x.gain > 0)
+    .sort((a, b) => b.gain - a.gain)
+    .slice(0, count)
+    .map((x) => x.k)
 }

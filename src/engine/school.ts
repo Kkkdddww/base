@@ -1,8 +1,8 @@
 // Schools, rosters and auto lineups (CLAUDE.md §4.7, §7.3).
 
 import {
-  CANDIDATE_CURRENT, CANDIDATE_POTENTIAL, FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
-  STARTING_ROSTER, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type Tier,
+  CANDIDATE_CURRENT, CANDIDATE_POTENTIAL, REPUTATION, FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
+  STARTING_ROSTER, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type PotentialDistribution, type Tier,
 } from './constants.ts'
 import { changePosition } from './growth.ts'
 import {
@@ -82,12 +82,21 @@ export function dailyCandidates(dateSeed: number): Player[] {
   return candidates(createRng(deriveSeed(dateSeed, 0xf7e5)))
 }
 
-/** Candidates for years 2 and 3 of a run (seeded by run + year), same distribution. */
-export function laterCandidates(runSeed: number, runYear: number): Player[] {
-  return candidates(createRng(deriveSeed(runSeed, 1000 + runYear)))
+/** Reputation 0–1 from last season's national rank (§4.7). */
+export function reputationFromRank(rank: number): number {
+  const R = REPUTATION
+  return clamp((R.fromRank - rank) / (R.fromRank - R.fullRank), 0, 1)
 }
 
-function candidates(rng: Rng): Player[] {
+/** Candidates for years 2 and 3 of a run (seeded by run + year), lifted by reputation 0–1. */
+export function laterCandidates(runSeed: number, runYear: number, reputation = 0): Player[] {
+  return candidates(createRng(deriveSeed(runSeed, 1000 + runYear)), reputation)
+}
+
+function candidates(rng: Rng, reputation = 0): Player[] {
+  const dist = Object.fromEntries((['S', 'A', 'B', 'C', 'D'] as const).map((g) =>
+    [g, CANDIDATE_POTENTIAL[g] + (REPUTATION.top[g] - CANDIDATE_POTENTIAL[g]) * reputation])) as PotentialDistribution
+  const bonus = REPUTATION.currentBonus * reputation
   const S = STARTING_ROSTER
   const roles: (FieldPos | 'P')[] = [
     ...Array.from({ length: S.candidatePitchers }, () => 'P' as const),
@@ -95,8 +104,9 @@ function candidates(rng: Rng): Player[] {
   ]
   while (roles.length < S.freshmenCandidates) roles.push(pick(rng, FIELD_POSITIONS.filter((p) => p !== 'C')))
   const players = roles.map((role) => {
-    const grade = rollPotentialGrade(rng, CANDIDATE_POTENTIAL)
-    return makeFreshman(rng, { role, grade, current: uniform(rng, ...CANDIDATE_CURRENT[grade]) })
+    const grade = rollPotentialGrade(rng, dist)
+    const [lo, hi] = CANDIDATE_CURRENT[grade]
+    return makeFreshman(rng, { role, grade, current: uniform(rng, lo + bonus, hi + bonus) })
   })
   if (S.guaranteeGem && !players.some(isGem)) {
     const idx = players.findIndex((p, i) => i >= S.candidatePitchers + S.candidateCatchers && !isGem(p))
