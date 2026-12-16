@@ -1,0 +1,51 @@
+-- Metric queries (CLAUDE.md §14). Run with the service role / dashboard, never from the app.
+
+-- Daily visitors (DAU, KST).
+select day_kst, count(distinct anon_id) as dau
+from events where name = 'app_open'
+group by day_kst order by day_kst desc;
+
+-- Deploy gate: DAU >= 300 for 7 days in a row. Returns the latest streak length.
+with d as (
+  select day_kst, count(distinct anon_id) >= 300 as ok
+  from events where name = 'app_open' group by day_kst
+), g as (
+  select day_kst, ok, day_kst - (row_number() over (partition by ok order by day_kst))::int as grp from d
+)
+select min(day_kst) as streak_from, max(day_kst) as streak_to, count(*) as days
+from g where ok group by grp order by streak_to desc limit 1;
+
+-- First-season completion rate by start day: runs started that day that reached season_complete(year=1).
+select s.day_kst,
+       count(distinct s.run_id) as runs,
+       count(distinct c.run_id) as completed_year1,
+       round(100.0 * count(distinct c.run_id) / nullif(count(distinct s.run_id), 0), 1) as pct
+from events s
+left join events c on c.run_id = s.run_id and c.name = 'season_complete' and (c.props->>'year')::int = 1
+where s.name = 'run_start'
+group by s.day_kst order by s.day_kst desc;
+
+-- Drop-off curve: the last month each run reached (month_advance), as run-month 1..36.
+with last as (
+  select run_id, max(((props->>'year')::int - 1) * 12 + ((props->>'month')::int + 9) % 12 + 1) as run_month
+  from events where name = 'month_advance' group by run_id
+)
+select run_month, count(*) as runs_stopped_here from last group by run_month order by run_month;
+
+-- D1 return: visitors whose first day was D who came back on D+1.
+with first as (select anon_id, min(day_kst) as d0 from events where name = 'app_open' group by anon_id)
+select f.d0, count(*) as new_visitors,
+       count(*) filter (where exists (
+         select 1 from events e where e.anon_id = f.anon_id and e.name = 'app_open' and e.day_kst = f.d0 + 1
+       )) as returned_d1
+from first f group by f.d0 order by f.d0 desc;
+
+-- Difficulty check: tournament results by year (1st-year league should mostly be 'eliminated').
+select props->>'year' as year, props->>'tournament' as tournament, props->>'result' as result, count(*)
+from events where name = 'tournament_end'
+group by 1, 2, 3 order by 1, 2, 4 desc;
+
+-- Shares per run and ad demand by placement.
+select count(*) filter (where name = 'share_click')::float / nullif(count(*) filter (where name = 'run_start'), 0) as shares_per_run
+from events;
+select props->>'placement' as placement, count(*) from events where name = 'ad_button_click' group by 1 order by 2 desc;

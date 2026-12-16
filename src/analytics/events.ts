@@ -1,0 +1,25 @@
+// Event names and props (CLAUDE.md §14). The only list of what we record.
+// No personal data: ids are random UUIDs, props are game facts.
+
+export type DecisionType =
+  | 'position_change' | 'ace' | 'cleanup' | 'training' | 'starter' | 'transfer' | 'freshmen' | 'batting_order'
+
+/** Ad button placements (§11, plus the locked-position button on the player card §10). */
+export type AdPlacement =
+  | 'potential_preview' | 'freshmen_reroll' | 'transfer_other_positions' | 'opponent_analysis' | 'season_banner' | 'locked_position'
+
+export interface EventProps {
+  app_open: { is_returning: boolean; referrer: string }
+  run_start: { seed_date: number }
+  month_advance: { year: number; month: number; skipped: boolean }
+  decision: { type: DecisionType }
+  tournament_end: { year: number; tournament: string; result: string }
+  season_complete: { year: number; national_rank: number }
+  draft_result: { year: number; drafted: number; best_round: number | null }
+  run_complete: { final_rank: number; champion: boolean }
+  share_click: { type: 'draft_card' }
+  ad_button_click: { placement: AdPlacement }
+}
+
+export type EventName = keyof EventProps
+export type TrackEvent = { [K in EventName]: { name: K; props: EventProps[K] } }[EventName]

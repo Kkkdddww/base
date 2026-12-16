@@ -12,6 +12,7 @@ npm run lint
 
 - `src/engine/` — 게임 로직 (순수 TypeScript, React import 금지)
 - `src/ui/` — 화면
-- `src/analytics/` — 익명 이벤트 기록
+- `src/analytics/` — 익명 이벤트 기록 (CLAUDE.md §14). `.env.example`을 `.env.local`로 복사해 Supabase 값을 넣으면 전송, 비우면 아무것도 보내지 않는다
+- `supabase/` — `events` 테이블 마이그레이션, 지표 쿼리
 - `src/styles/` — 디자인 토큰, 폰트
 - `public/fonts/` — Paperlogy woff2 (self-host)

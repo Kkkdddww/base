@@ -491,7 +491,16 @@ MVP에서는 광고 버튼을 누르면 바로 열리고, `ad_button_click` 이�
 - `src/analytics/track.ts`의 `track(name, props)` 하나로 기록. 엔진은 analytics를 모른다 (UI 이벤트 핸들러에서 호출).
 - 저장: Supabase `events` 테이블, anon 키로 **insert만** 허용 (RLS로 select/update/delete 막음). 환경변수가 없으면 no-op (로컬 개발).
 - 전송: 메모리 큐에 모았다가 5초마다, 그리고 `visibilitychange`(hidden) 때 `fetch(..., { keepalive: true })`로 묶어 보낸다. 실패하면 버린다 (게임을 막지 않는다).
-- 식별자: 첫 방문 때 `crypto.randomUUID()`로 만든 `anon_id`를 localStorage에 저장. 판마다 `run_id`. **이메일·이름 등 개인정보는 수집하지 않는다.**
+- 식별자: 첫 방문 때 `crypto.randomUUID()`로 만든 `anon_id`를 localStorage에 저장. 판마다 `run_id`. **이메일·이름 등 개인정보는 수집하지 않는다.** referrer는 호스트만 남긴다.
+- 파일 (6단계 구현):
+  - `src/analytics/events.ts` 이벤트 이름·props 타입 (기록하는 것의 유일한 목록)
+  - `src/analytics/track.ts` `createTracker` (큐, 5초 flush, `visibilitychange`·`pagehide`, 50행 단위, 실패 무시)
+  - `src/analytics/index.ts` 앱 tracker (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, 개발 빌드는 콘솔에도 찍음), `startAnalytics()`가 `app_open`
+  - `src/analytics/fromReport.ts` `reportEvents(state, report)`: `advanceMonth` 직후 호출하면 `tournament_end`·`draft_result`·`season_complete`·`run_complete`를 만든다. 엔진의 `MonthReport.results`(대회별 기계용 결과)를 쓴다.
+  - `supabase/migrations/0001_events.sql` 테이블 + RLS(anon은 insert만, 이벤트 이름 목록·props 2KB 제한) · `supabase/metrics.sql` 지표 쿼리
+  - `app_version` = package.json `version` (현재 0.1.0), 빌드 때 주입
+- UI가 직접 부르는 것: `run_start`(새 판에서 `tracker.newRun()` 후), `month_advance`, `decision`, `share_click`, `ad_button_click`. 이어하기는 저장된 `run_id`로 `tracker.setRun(id)`.
+- 테스트: `src/engine/boundary.test.ts`가 엔진이 analytics·React를 import하지 않는지 확인한다.
 
 ```sql
 create table events (
@@ -512,13 +521,13 @@ create table events (
 | `app_open` | `is_returning`, `referrer` | 일 방문자, 재방문 |
 | `run_start` | `seed_date` | 판 시작 |
 | `month_advance` | `year`, `month`, `skipped` | 이탈 지점 (몇 월에서 그만두는지) |
-| `decision` | `type` (position_change, ace, cleanup, training, starter, transfer) | 어떤 결정을 실제로 쓰는지 |
-| `tournament_end` | `year`, `tournament`, `result` | 난이도 확인 (1년차 주말리그 탈락이 맞는지) |
-| `season_complete` | `year`, `national_rank` | **첫 시즌 완료율** |
+| `decision` | `type` (position_change, ace, cleanup, training, starter, transfer, freshmen, batting_order) | 어떤 결정을 실제로 쓰는지 |
+| `tournament_end` | `year`, `tournament` (league, qualifier, national, fall), `result` (qualified, eliminated, absent, round1·round2·round16·quarterfinal·semifinal, runner_up, champion) | 난이도 확인 (1년차 주말리그 탈락이 맞는지) |
+| `season_complete` | `year`, `national_rank` — 그 해 2월(12번째 클릭)을 넘긴 직후 | **첫 시즌 완료율** |
 | `draft_result` | `year`, `drafted`, `best_round` | 드래프트 카드 도달 |
 | `run_complete` | `final_rank`, `champion` | 한 판 완주 |
 | `share_click` | `type` (draft_card) | 공유 의향 |
-| `ad_button_click` | `placement` (§11 위치) | 광고 자리별 수요 |
+| `ad_button_click` | `placement` (potential_preview, freshmen_reroll, transfer_other_positions, opponent_analysis, season_banner, locked_position) | 광고 자리별 수요 |
 
 ### 지표 정의
 - **일 방문자(DAU)**: 그날(KST) `app_open`을 보낸 서로 다른 `anon_id` 수.

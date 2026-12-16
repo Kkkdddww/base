@@ -40,7 +40,16 @@ export interface MonthReport {
   clues: Clue[]
   /** The user's 3rd-years in September. */
   draft: DraftPick[]
+  /** Tournaments that ended this month and how far the user got (for the `tournament_end` metric, §14). */
+  results: { tournament: TournamentId; result: TournamentResult }[]
 }
+
+/**
+ * Machine-readable tournament outcome. League: qualified / eliminated. Knockouts: the round the user
+ * lost in (`round1`…, `semifinal`, `runner_up`) or `champion`; `absent` when the user wasn't entered.
+ */
+export type TournamentResult =
+  | 'qualified' | 'eliminated' | 'absent' | 'champion' | 'runner_up' | 'semifinal' | 'quarterfinal' | 'round16' | 'round1' | 'round2'
 
 export interface GameState {
   version: number
@@ -243,7 +252,7 @@ export function advanceMonth(state: GameState): MonthReport {
   const { runYear, month } = currentMonth(state)
   const rng = createRng(state.rngState)
   const user = userSchool(state)
-  const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [] }
+  const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [], results: [] }
 
   // ① Events.
   if (month === 3) report.lines.push(`${runYear}년차 시작: 신입생 ${user.players.filter((p) => p.schoolYear === 1).length}명이 입부했다`)
@@ -372,8 +381,10 @@ function playTournamentMonth(
     const record = `${g.wins[user.id]}승 ${g.losses[user.id]}패`
     report.lines.push(place >= 0 ? `주말리그 ${record}, 조 ${place + 1}위로 예선 진출` : `주말리그 ${record}, 예선 진출 실패`)
     setBest(state, runYear, place >= 0 ? '주말리그 통과' : '주말리그 탈락', place >= 0 ? 2 : 1)
+    report.results.push({ tournament: 'league', result: place >= 0 ? 'qualified' : 'eliminated' })
   } else if (month === 6) {
     state.qualifierFinalists = {}
+    let result: TournamentResult = 'absent'
     for (const region of regions) {
       const groups = Object.entries(state.leagueQualified).filter(([name]) => name.startsWith(region))
       const [a, b] = groups.sort(([x], [y]) => x.localeCompare(y)).map(([, ids]) => ids.map((id) => entries.get(id)!))
@@ -385,13 +396,20 @@ function playTournamentMonth(
         const final = won || res.runnerUp.school.id === user.id
         report.lines.push(won ? '전국대회 예선 우승, 본선 진출' : final ? '전국대회 예선 준우승, 본선 진출' : `전국대회 예선 ${ROUND_LABEL[res.reached[user.id]]}`)
         setBest(state, runYear, final ? '전국대회 본선 진출' : '전국대회 예선 진출', final ? 4 : 3)
+        result = won ? 'champion' : final ? 'runner_up' : (['round1', 'round2', 'semifinal'] as const)[res.reached[user.id]]
       }
     }
+    report.results.push({ tournament: 'qualifier', result })
   } else if (month === 7) {
     const champs = regions.map((r) => entries.get(state.qualifierFinalists[r]![0])!)
     const runners = regions.map((r) => entries.get(state.qualifierFinalists[r]![1])!)
     const res = playNational(rng, book, champs, runners)
     report.lines.push(`전국대회 우승: ${res.champion.school.name}`)
+    const reached = res.reached[user.id]
+    report.results.push({
+      tournament: 'national',
+      result: reached === undefined ? 'absent' : res.champion.school.id === user.id ? 'champion' : (['quarterfinal', 'semifinal', 'runner_up'] as const)[reached],
+    })
     if (res.reached[user.id] !== undefined) {
       const won = res.champion.school.id === user.id
       const text = won ? '전국대회 우승' : `전국대회 본선 ${['8강', '4강', '준우승'][res.reached[user.id]]}`
@@ -408,6 +426,10 @@ function playTournamentMonth(
       if (res.reached[user.id] !== undefined) {
         const won = res.champion.school.id === user.id
         report.lines.push(won ? '가을 대회 우승' : `가을 대회 ${['16강', '8강', '4강', '준우승'][res.reached[user.id]]}`)
+        report.results.push({
+          tournament: 'fall',
+          result: won ? 'champion' : (['round16', 'quarterfinal', 'semifinal', 'runner_up'] as const)[res.reached[user.id]],
+        })
       }
     }
   }
