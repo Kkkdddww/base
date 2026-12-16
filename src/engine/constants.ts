@@ -72,6 +72,14 @@ export type PotentialDistribution = Record<'S' | 'A' | 'B' | 'C' | 'D', number>
 export const FRESHMAN_POTENTIAL: PotentialDistribution = { S: 0.02, A: 0.10, B: 0.25, C: 0.35, D: 0.28 }
 export const ELITE_FRESHMAN_POTENTIAL: PotentialDistribution = { S: 0.06, A: 0.20, B: 0.35, C: 0.30, D: 0.09 }
 export const FRESHMAN_CURRENT = [18, 35] as const
+/**
+ * The user's freshman candidates (§4.7): richer in ceilings than other schools' freshmen, but the
+ * high ceilings come with low current values, so picking by visible numbers misses them.
+ */
+export const CANDIDATE_POTENTIAL: PotentialDistribution = { S: 0.06, A: 0.20, B: 0.30, C: 0.26, D: 0.18 }
+export const CANDIDATE_CURRENT: Record<'S' | 'A' | 'B' | 'C' | 'D', readonly [number, number]> = {
+  S: [18, 28], A: [18, 29], B: [22, 32], C: [26, 36], D: [28, 38],
+}
 
 // ── §5 Growth ───────────────────────────────────────────────
 export const GROWTH = {
@@ -135,9 +143,11 @@ export const STARTING_ROSTER = {
   capSd: 6,
   /** At most one existing member with potential B or better. */
   maxGoodPotential: 1,
-  freshmen: 7,
-  freshmenPitchers: 2,
-  freshmenCatchers: 1,
+  /** "오늘의 신입생" candidates; the user picks `freshmenPicks` of them (§4.7). */
+  freshmenCandidates: 12,
+  freshmenPicks: 7,
+  candidatePitchers: 3,
+  candidateCatchers: 2,
   /** Guarantee one "current F, potential A" freshman (§12-1 default). */
   guaranteeGem: true,
 } as const
@@ -149,7 +159,8 @@ export type Tier = 'elite' | 'strong' | 'mid' | 'weak'
 export const TIER_COUNTS: Record<Tier, number> = { elite: 8, strong: 16, mid: 24, weak: 16 }
 /** Team strength at creation: N(mean, sd). */
 export const TIER_STRENGTH: Record<Tier, { mean: number; sd: number }> = {
-  elite: { mean: 65, sd: 3 }, strong: { mean: 55, sd: 3 }, mid: { mean: 45, sd: 3 }, weak: { mean: 38, sd: 2 },
+  // Measured in August (3 years, 6 seeds): elite ~61.5, strong ~53.4, mid ~46.5, weak ~41. Tuned for v0.1 (§12-7).
+  elite: { mean: 58, sd: 3 }, strong: { mean: 51, sd: 3 }, mid: { mean: 44, sd: 3 }, weak: { mean: 38, sd: 2 },
 }
 /** Other weak schools are at least this much stronger than the user's school at start (64th). */
 export const USER_START_MARGIN = 3

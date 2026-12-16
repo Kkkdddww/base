@@ -1,7 +1,7 @@
 // Schools, rosters and auto lineups (CLAUDE.md §4.7, §7.3).
 
 import {
-  FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
+  CANDIDATE_CURRENT, CANDIDATE_POTENTIAL, FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
   STARTING_ROSTER, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type Tier,
 } from './constants.ts'
 import { changePosition } from './growth.ts'
@@ -75,31 +75,37 @@ function classRoles(rng: Rng, size: number, pitchers: number): (FieldPos | 'P')[
 }
 
 /**
- * "오늘의 신입생" (§4.7): same 7 players for everyone on a KST date.
- * 2 pitchers, 1 catcher, 4 fielders; optionally guarantees one "current F, potential A".
+ * "오늘의 신입생" candidates (§4.7): the same 12 for everyone on a KST date; the user picks 7.
+ * 3 pitchers, 2 catchers, 7 fielders; optionally guarantees one "current F, potential A".
  */
-export function dailyFreshmen(dateSeed: number, schoolYear: SchoolYear = 1): Player[] {
-  const rng = createRng(deriveSeed(dateSeed, 0xf7e5))
+export function dailyCandidates(dateSeed: number): Player[] {
+  return candidates(createRng(deriveSeed(dateSeed, 0xf7e5)))
+}
+
+/** Candidates for years 2 and 3 of a run (seeded by run + year), same distribution. */
+export function laterCandidates(runSeed: number, runYear: number): Player[] {
+  return candidates(createRng(deriveSeed(runSeed, 1000 + runYear)))
+}
+
+function candidates(rng: Rng): Player[] {
   const S = STARTING_ROSTER
   const roles: (FieldPos | 'P')[] = [
-    ...Array.from({ length: S.freshmenPitchers }, () => 'P' as const),
-    ...Array.from({ length: S.freshmenCatchers }, () => 'C' as const),
+    ...Array.from({ length: S.candidatePitchers }, () => 'P' as const),
+    ...Array.from({ length: S.candidateCatchers }, () => 'C' as const),
   ]
-  while (roles.length < S.freshmen) roles.push(pick(rng, FIELD_POSITIONS.filter((p) => p !== 'C')))
-  const players = roles.map((role) => makeFreshman(rng, { role, schoolYear }))
+  while (roles.length < S.freshmenCandidates) roles.push(pick(rng, FIELD_POSITIONS.filter((p) => p !== 'C')))
+  const players = roles.map((role) => {
+    const grade = rollPotentialGrade(rng, CANDIDATE_POTENTIAL)
+    return makeFreshman(rng, { role, grade, current: uniform(rng, ...CANDIDATE_CURRENT[grade]) })
+  })
   if (S.guaranteeGem && !players.some(isGem)) {
-    const idx = players.findIndex((p, i) => i >= S.freshmenPitchers + S.freshmenCatchers && !isGem(p))
-    players[idx] = makeFreshman(rng, { role: players[idx].position as FieldPos, grade: 'A', current: uniform(rng, 18, 29.5), schoolYear })
+    const idx = players.findIndex((p, i) => i >= S.candidatePitchers + S.candidateCatchers && !isGem(p))
+    players[idx] = makeFreshman(rng, { role: players[idx].position as FieldPos, grade: 'A', current: uniform(rng, 18, 29.5) })
   }
   return players
 }
 
 export const isGem = (p: Player) => currentOverall(p) < 30 && gradeIndex(potentialGrade(currentPotential(p))) <= gradeIndex('A')
-
-/** Freshmen for later years of a run (seeded by run + year), same distribution. */
-export function laterFreshmen(runSeed: number, runYear: number): Player[] {
-  return dailyFreshmen(deriveSeed(runSeed, 1000 + runYear))
-}
 
 /** The 12 existing members of the user's school (§4.7). */
 export function existingMembers(rng: Rng): Player[] {
@@ -269,20 +275,22 @@ function spareFielders(players: Player[]): Player[] {
  * Best available lineup: the strongest player at each of the 8 positions, the best remaining
  * hitter at DH, the best pitcher as ace (unless `aceId` is given), and a recommended order (§2).
  */
-export function autoLineup(players: Player[], aceId?: string): Lineup {
+export function autoLineup(players: Player[], aceId?: string, pinned: readonly string[] = []): Lineup {
   const used = new Set<string>()
   const fielders: Player[] = []
+  const isPinned = (p: Player) => pinned.includes(p.id)
   for (const pos of FIELD_POSITIONS) {
+    // A starter the user pinned (§7.1 "주전 확정") wins the spot; otherwise the best current overall.
     const best = players
       .filter((p) => p.position === pos && !used.has(p.id))
-      .sort((a, b) => currentOverall(b) - currentOverall(a))[0]
+      .sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)) || currentOverall(b) - currentOverall(a))[0]
     if (best) {
       used.add(best.id)
       fielders.push(best)
     }
   }
   const dhPool = players.filter((p) => p.position !== 'P' && !used.has(p.id))
-  const dh = dhPool.sort((a, b) => battingValue(b) - battingValue(a))[0]
+  const dh = dhPool.sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)) || battingValue(b) - battingValue(a))[0]
   // A DH is a role for this game, not a position change: wrap the player so `position` reads 'DH'.
   const batters = dh ? [...fielders, asDH(dh)] : fielders
   const pitchers = players.filter((p) => p.position === 'P').sort((a, b) => pitcherOverall(b) - pitcherOverall(a))
@@ -312,4 +320,17 @@ export function startersOf(l: Lineup): Set<string> {
   ids.add(l.ace.id)
   for (const p of l.bullpen.slice(0, 2)) ids.add(p.id)
   return ids
+}
+
+// ── Choosing freshmen ───────────────────────────────────────
+
+/** What a player who trusts only the visible numbers does: the 7 best current overalls. */
+export function pickByCurrent(cands: Player[], n = STARTING_ROSTER.freshmenPicks): string[] {
+  return [...cands].sort((a, b) => currentOverall(b) - currentOverall(a)).slice(0, n).map((p) => p.id)
+}
+
+/** What a manager with the eye does: the 7 best ceilings at any position. */
+export function pickByPotential(cands: Player[], n = STARTING_ROSTER.freshmenPicks): string[] {
+  const best = (p: Player) => Math.max(currentPotential(p), bestOtherPotential(p).value)
+  return [...cands].sort((a, b) => best(b) - best(a)).slice(0, n).map((p) => p.id)
 }

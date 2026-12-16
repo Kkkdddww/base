@@ -2,15 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { runDraft } from './draft.ts'
 import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { createRng } from './rng.ts'
-import { dailyFreshmen, isGem } from './school.ts'
-import { advanceMonth, lineupFor, newGame, RUN_MONTHS, userSchool, type GameState } from './season.ts'
+import { dailyCandidates, isGem, pickByCurrent, pickByPotential } from './school.ts'
+import { advanceMonth, chooseFreshmen, lineupFor, newGame as rawNewGame, RUN_MONTHS, userSchool, type GameState } from './season.ts'
 import { teamStrength } from './strength.ts'
 import { roundRobinPairs } from './tournament.ts'
 
 const DATE = 20261216
 
+/** Advance one month, choosing freshmen by `pick` whenever a choice is pending. */
+function step(s: GameState, pick = pickByCurrent) {
+  if (s.freshmanCandidates) chooseFreshmen(s, pick(s.freshmanCandidates))
+  return advanceMonth(s)
+}
+
+/** New game with the year-1 freshmen already chosen (by current overall). */
+function newGame(date: number, seed: number, pick = pickByCurrent) {
+  const s = rawNewGame(date, seed)
+  chooseFreshmen(s, pick(s.freshmanCandidates!))
+  return s
+}
+
 function playTo(s: GameState, monthIndex: number) {
-  while (s.monthIndex < monthIndex) advanceMonth(s)
+  while (s.monthIndex < monthIndex) step(s)
 }
 
 describe('new game (§4.7, §7.3)', () => {
@@ -57,29 +70,64 @@ describe('new game (§4.7, §7.3)', () => {
 })
 
 describe('오늘의 신입생 (§2, §4.7)', () => {
-  it('same date → same freshmen for every run; different date → different', () => {
-    const a = newGame(DATE, 1)
-    const b = newGame(DATE, 999)
-    const fa = userSchool(a).players.filter((p) => p.schoolYear === 1)
-    const fb = userSchool(b).players.filter((p) => p.schoolYear === 1)
-    expect(fa).toEqual(fb)
-    expect(dailyFreshmen(DATE + 1)[0].name + dailyFreshmen(DATE + 1)[1].name).not.toBe(fa[0].name + fa[1].name)
+  it('same date → same 12 candidates for every run; different date → different', () => {
+    const a = rawNewGame(DATE, 1).freshmanCandidates!
+    const b = rawNewGame(DATE, 999).freshmanCandidates!
+    expect(a).toEqual(b)
+    expect(dailyCandidates(DATE + 1).map((p) => p.name)).not.toEqual(a.map((p) => p.name))
   })
 
-  it('7 freshmen: 2+ pitchers, 1+ catcher, one "current F, potential A"', () => {
+  it('12 candidates: 3 pitchers, 2 catchers, one "current F, potential A"', () => {
     for (let d = 0; d < 60; d++) {
-      const f = dailyFreshmen(20270101 + d)
-      expect(f).toHaveLength(7)
-      expect(f.filter((p) => p.position === 'P').length).toBeGreaterThanOrEqual(2)
-      expect(f.some((p) => p.position === 'C')).toBe(true)
+      const f = dailyCandidates(20270101 + d)
+      expect(f).toHaveLength(12)
+      expect(f.filter((p) => p.position === 'P')).toHaveLength(3)
+      expect(f.filter((p) => p.position === 'C')).toHaveLength(2)
       expect(f.some(isGem)).toBe(true)
     }
+  })
+
+  it('time cannot pass until exactly 7 are chosen', () => {
+    const s = rawNewGame(DATE, 5)
+    expect(() => advanceMonth(s)).toThrow()
+    const ids = s.freshmanCandidates!.map((p) => p.id)
+    expect(() => chooseFreshmen(s, ids.slice(0, 6))).toThrow()
+    expect(() => chooseFreshmen(s, ['x', ...ids.slice(0, 6)])).toThrow()
+    chooseFreshmen(s, ids.slice(0, 7))
+    expect(userSchool(s).players).toHaveLength(19)
+    expect(s.freshmanCandidates).toBeNull()
+    advanceMonth(s)
+  })
+
+  it('a new choice is pending after every February except the last', () => {
+    const s = newGame(DATE, 6)
+    playTo(s, 11)
+    expect(s.freshmanCandidates).toBeNull()
+    advanceMonth(s) // year-1 February
+    expect(s.freshmanCandidates).toHaveLength(12)
+    expect(userSchool(s).players.every((p) => p.schoolYear >= 2)).toBe(true)
+  })
+})
+
+// The core message (§1): trusting only visible numbers loses to reading ceilings.
+describe('보이는 숫자가 전부는 아니다', () => {
+  it('picking freshmen by ceiling beats picking by current overall by year 3', { timeout: 60_000 }, () => {
+    let diff = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const strength = (pick: typeof pickByCurrent) => {
+        const s = newGame(DATE + seed, seed * 31, pick)
+        playTo(s, 24 + 5) // year-3 August
+        return teamStrength(lineupFor(s, userSchool(s))).total
+      }
+      diff += strength(pickByPotential) - strength(pickByCurrent)
+    }
+    expect(diff / 6).toBeGreaterThan(3)
   })
 })
 
 describe('a full run', () => {
   const s = newGame(DATE, 777)
-  const reports = Array.from({ length: RUN_MONTHS }, () => advanceMonth(s))
+  const reports = Array.from({ length: RUN_MONTHS }, () => step(s))
 
   it('ends after 36 months', () => {
     expect(s.finished).toBe(true)
@@ -113,14 +161,14 @@ describe('determinism and saves (§2)', () => {
   it('same seeds → same run', () => {
     const a = newGame(DATE, 42)
     const b = newGame(DATE, 42)
-    for (let i = 0; i < 14; i++) expect(advanceMonth(a)).toEqual(advanceMonth(b))
+    for (let i = 0; i < 14; i++) expect(step(a)).toEqual(step(b))
   })
 
   it('a JSON round trip mid-run continues identically', () => {
     const a = newGame(DATE, 43)
     playTo(a, 5)
     const b = JSON.parse(JSON.stringify(a)) as GameState
-    for (let i = 0; i < 8; i++) expect(advanceMonth(b)).toEqual(advanceMonth(a))
+    for (let i = 0; i < 10; i++) expect(step(b)).toEqual(step(a))
   })
 })
 
@@ -152,7 +200,7 @@ describe('§8 draft distribution over the national population', () => {
           // for the shape; the real draft below runs on September growth.
         }
         const before = s.monthIndex % 12 === 5
-        advanceMonth(s)
+        step(s)
         if (before) {
           // After August: simulate the September draft on a copy so the run itself is untouched.
           const picks = runDraft(createRng(seed), s.schools)
@@ -168,9 +216,11 @@ describe('§8 draft distribution over the national population', () => {
     const rate = (g: string) => (tally[g] ? tally[g][0] / tally[g][1] : NaN)
     expect(rate('S')).toBeGreaterThanOrEqual(0.9)
     expect(rate('A')).toBeGreaterThanOrEqual(0.9)
-    expect(rate('B')).toBeGreaterThanOrEqual(0.7)
-    expect(rate('B')).toBeLessThanOrEqual(0.95)
-    expect(rate('C')).toBeLessThanOrEqual(0.25)
+    // After the v0.1 tier retune (§12-7) B+ graduates are scarcer, so B is nearly always drafted
+    // and the last rounds go to the best C graduates (Appendix B).
+    expect(rate('B')).toBeGreaterThanOrEqual(0.85)
+    expect(rate('C')).toBeGreaterThanOrEqual(0.1)
+    expect(rate('C')).toBeLessThanOrEqual(0.4)
     expect(rate('D')).toBeLessThanOrEqual(0.05)
   })
 })
@@ -186,7 +236,7 @@ describe('tiers stay apart (§7.3 "명문은 꾸준하다")', () => {
     expect(avg('elite')).toBeGreaterThan(avg('strong') + 4)
     expect(avg('strong')).toBeGreaterThan(avg('mid') + 4)
     expect(avg('mid')).toBeGreaterThan(avg('weak') + 2)
-    expect(avg('elite')).toBeGreaterThan(60)
-    expect(avg('elite')).toBeLessThan(72)
+    expect(avg('elite')).toBeGreaterThan(55)
+    expect(avg('elite')).toBeLessThan(66)
   })
 })

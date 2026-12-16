@@ -3,13 +3,13 @@
 
 import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
-import { RANK_POINTS } from './constants.ts'
+import { RANK_POINTS, STARTING_ROSTER } from './constants.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth } from './growth.ts'
 import { createRng, deriveSeed } from './rng.ts'
 import {
-  aiFreshmen, autoLineup, createSchools, dailyFreshmen, existingMembers, fillPositions, laterFreshmen,
-  startersOf, type Region, type School,
+  aiFreshmen, autoLineup, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates,
+  pickByCurrent, startersOf, type Region, type School,
 } from './school.ts'
 import { teamStrength } from './strength.ts'
 import {
@@ -50,8 +50,12 @@ export interface GameState {
   /** Months already played (0 = about to play year-1 March). */
   monthIndex: number
   schools: School[]
+  /** Freshman candidates waiting for the user's choice (§4.7). Time can't pass while set. */
+  freshmanCandidates: Player[] | null
   /** User's designated ace (§7.1 June). null = auto. */
   aceId: string | null
+  /** Players the user fixed as starters at their position (§7.1 April "주전 확정"). */
+  pinnedStarters: string[]
   /** User's batting order by player id. null = recommended order. */
   battingOrder: string[] | null
   league: LeagueGroup[] | null
@@ -74,7 +78,20 @@ export interface GameState {
   finished: boolean
 }
 
-export const userSchool = (s: GameState) => s.schools.find((x) => x.isUser)!
+const userOf = (schools: School[]) => schools.find((x) => x.isUser)!
+export const userSchool = (s: GameState) => userOf(s.schools)
+
+/** Enroll the chosen candidates (exactly STARTING_ROSTER.freshmenPicks of them). */
+export function chooseFreshmen(state: GameState, ids: readonly string[]): void {
+  const cands = state.freshmanCandidates
+  if (!cands) throw new Error('no freshman choice pending')
+  const chosen = cands.filter((p) => ids.includes(p.id))
+  if (chosen.length !== STARTING_ROSTER.freshmenPicks || new Set(ids).size !== ids.length) {
+    throw new Error(`choose exactly ${STARTING_ROSTER.freshmenPicks} freshmen`)
+  }
+  userSchool(state).players.push(...chosen)
+  state.freshmanCandidates = null
+}
 export const currentMonth = (s: GameState) => monthAt(s.monthIndex)
 
 /** Month events and decisions (§7.1), for the office screen and "다음 대회까지 넘기기". */
@@ -102,8 +119,12 @@ const ageGrow = (p: Player, month: Month) => {
 
 export function newGame(dateSeed: number, runSeed: number): GameState {
   const rng = createRng(deriveSeed(runSeed, 0x1))
-  const userPlayers = [...existingMembers(rng), ...dailyFreshmen(dateSeed)]
-  const schools = createSchools(runSeed, userPlayers, ageGrow)
+  const existing = existingMembers(rng)
+  const cands = dailyCandidates(dateSeed)
+  // Other weak schools are made stronger than the user's best possible picks (64th at start).
+  const best = cands.filter((p) => pickByCurrent(cands).includes(p.id))
+  const schools = createSchools(runSeed, [...existing, ...best], ageGrow)
+  userOf(schools).players = existing
   // Aging AI rosters used the growth function, which logs careers; start everyone clean.
   for (const s of schools) for (const p of s.players) {
     p.career.monthsStarter = 0
@@ -117,7 +138,9 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     rngState: rng.state(),
     monthIndex: 0,
     schools,
+    freshmanCandidates: cands,
     aceId: null,
+    pinnedStarters: [],
     battingOrder: null,
     league: null,
     leagueQualified: {},
@@ -140,7 +163,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
 
 export function lineupFor(state: GameState, s: School): Lineup {
   if (!s.isUser) return autoLineup(s.players)
-  const l = autoLineup(s.players, state.aceId ?? undefined)
+  const l = autoLineup(s.players, state.aceId ?? undefined, state.pinnedStarters)
   if (state.battingOrder) {
     const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
     if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
@@ -161,23 +184,14 @@ export function updateRanks(state: GameState): void {
 
 export function advanceMonth(state: GameState): MonthReport {
   if (state.finished) throw new Error('run finished')
+  if (state.freshmanCandidates) throw new Error('choose freshmen first')
   const { runYear, month } = currentMonth(state)
   const rng = createRng(state.rngState)
   const user = userSchool(state)
   const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [] }
 
-  // ① Events: new school year in March (year 2+).
-  if (month === 3 && runYear > 1) {
-    for (const s of state.schools) {
-      for (const p of s.players) p.schoolYear = Math.min(3, p.schoolYear + 1) as SchoolYear
-      s.players.push(...(s.isUser ? laterFreshmen(state.runSeed, runYear) : aiFreshmen(rng, s)))
-    }
-    state.lastPoints = state.points
-    state.points = {}
-    state.aceId = null
-    state.battingOrder = null
-    report.lines.push(`${runYear}년차 시작: 신입생 ${user.players.filter((p) => p.schoolYear === 1).length}명이 입부했다`)
-  }
+  // ① Events.
+  if (month === 3) report.lines.push(`${runYear}년차 시작: 신입생 ${user.players.filter((p) => p.schoolYear === 1).length}명이 입부했다`)
   for (const s of state.schools) {
     if (!s.isUser || needsFill(s.players)) fillPositions(s.players, month)
   }
@@ -235,13 +249,26 @@ export function advanceMonth(state: GameState): MonthReport {
       s.players = s.players.filter((p) => p.schoolYear !== 3)
     }
     if (state.aceId && !user.players.some((p) => p.id === state.aceId)) state.aceId = null
+    state.pinnedStarters = state.pinnedStarters.filter((id) => user.players.some((p) => p.id === id))
     state.battingOrder = null
   }
   if (month === 12) report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
 
   state.monthIndex++
-  state.rngState = rng.state()
   state.finished = state.monthIndex >= RUN_MONTHS
+  // End of February: next school year begins. AI freshmen join now; the user's wait for a choice.
+  if (month === 2 && !state.finished) {
+    for (const s of state.schools) {
+      for (const p of s.players) p.schoolYear = Math.min(3, p.schoolYear + 1) as SchoolYear
+      if (!s.isUser) s.players.push(...aiFreshmen(rng, s))
+    }
+    state.freshmanCandidates = laterCandidates(state.runSeed, runYear + 1)
+    state.lastPoints = state.points
+    state.points = {}
+    state.aceId = null
+    state.battingOrder = null
+  }
+  state.rngState = rng.state()
   state.reports.push(report)
   if (state.reports.length > RUN_MONTHS) state.reports.shift()
   return report
