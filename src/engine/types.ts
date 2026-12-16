@@ -54,4 +54,16 @@ export interface Player {
   effort: number
   growthType: GrowthType
   adaptation: Adaptation | null
+  /** Every position change, oldest first (draft card "전향 기록", highlight weighting). */
+  conversions: { from: Position; to: Position }[]
+}
+
+/** A team as it takes the field for one game (CLAUDE.md §6). */
+export interface Lineup {
+  /** Batting order 1–9. Each player's `position` is where they field (one of them is 'DH'). */
+  batters: Player[]
+  /** Designated ace / starting pitcher. */
+  ace: Player
+  /** Other pitchers, best first. */
+  bullpen: Player[]
 }

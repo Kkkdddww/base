@@ -40,5 +40,40 @@ export function makePlayer(o: FixtureOptions = {}): Player {
     effort: o.effort ?? 50,
     growthType: 'normal',
     adaptation: null,
+    conversions: [],
   }
+}
+
+export interface LineupFixture {
+  /** contact/power/speed of all 9 batters. */
+  bat?: number
+  /** defense (and arm) of all fielders. */
+  def?: number
+  /** All pitching stats of the ace. */
+  sp?: number
+  /** All pitching stats of the relievers. */
+  bp?: number
+  /** Default for anything not given. */
+  all?: number
+}
+
+const LINEUP_POSITIONS = ['CF', 'SS', 'RF', '1B', 'DH', '3B', 'LF', 'C', '2B'] as const
+
+/** A team where each component can be set separately (for §6 calibration tests). */
+export function makeLineup(o: LineupFixture = {}, idPrefix = 't'): import('./types.ts').Lineup {
+  const all = o.all ?? 50
+  const bat = o.bat ?? all
+  const def = o.def ?? all
+  const batters = LINEUP_POSITIONS.map((pos, i) => {
+    const p = makePlayer({ position: pos, all, bat: { contact: bat, power: bat, speed: bat, defense: def, arm: def } })
+    p.id = `${idPrefix}b${i}`
+    return p
+  })
+  const pitcher = (v: number, id: string) => {
+    const p = makePlayer({ position: 'P', all, pitch: { velo: v, control: v, breaking: v, stamina: v } })
+    p.id = id
+    return p
+  }
+  const bp = o.bp ?? all
+  return { batters, ace: pitcher(o.sp ?? all, `${idPrefix}sp`), bullpen: [pitcher(bp, `${idPrefix}rp1`), pitcher(bp, `${idPrefix}rp2`), pitcher(bp, `${idPrefix}rp3`)] }
 }

@@ -98,6 +98,7 @@ export function adaptationMonths(from: Position, to: Position, month: Month): nu
 export function changePosition(p: Player, to: Position, month: Month): void {
   if (p.position === to) return
   const months = adaptationMonths(p.position, to, month)
+  p.conversions.push({ from: p.position, to })
   p.position = to
   p.adaptation = months > 0 ? { to, months, elapsed: 0 } : null
 }

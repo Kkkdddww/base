@@ -265,6 +265,7 @@ export function generatePlayer(rng: Rng, opts: GenerateOptions): Player {
     effort: clamp(Math.round(normal(rng, HIDDEN_STAT.mean, HIDDEN_STAT.sd)), 0, 100),
     growthType: rollGrowthType(rng),
     adaptation: null,
+    conversions: [],
   }
 }
 

@@ -88,3 +88,36 @@ export const GROWTH = {
   twoWay: 0.7,
   cleanup: 1.1,
 } as const
+
+// ── §6.1 Team strength ──────────────────────────────────────
+/** Measured in the engine: each component +10 → share of the all +10 win logit (150k games). */
+export const STRENGTH_WEIGHTS = { batting: 0.48, starter: 0.23, bullpen: 0.14, defense: 0.15 } as const
+export const BATTING_WEIGHTS = { contact: 0.45, power: 0.40, speed: 0.15 } as const
+export const BULLPEN_SIZE = 2
+
+// ── §6.2 Plate appearance model ─────────────────────────────
+export const PA = {
+  walkBase: 0.10, walkControl: 0.0008,
+  kBase: 0.18, kDiff: 0.0015, kMin: 0.05,
+  hitBase: 0.33, hitDiff: 0.0018, hitDefense: 0.0008,
+  hrBase: 0.05, hrPower: 0.0012, hrMin: 0.005,
+  xbhBase: 0.20, xbhPower: 0.0015, xbhMin: 0.05,
+  /** Runner on 2nd scores on a single with probability speed / this. */
+  extraBaseDivisor: 150,
+} as const
+
+/** Starter innings = clamp(5 + (stamina − 30) × 3 / 60, 5, 8). */
+export const STARTER_INNINGS = { base: 5, staminaFrom: 30, perStamina: 3 / 60, min: 5, max: 8 } as const
+/** Starter stays for the 9th (complete game) if he reached his limit, leads, and allowed at most this many runs. */
+export const COMPLETE_GAME_MAX_RUNS = 2
+export const MAX_INNINGS = 30
+
+// ── §6.3 Arm, errors, mental ────────────────────────────────
+export const STEAL = {
+  /** Attempt chance per PA with a runner on 1st and 2nd empty: (speed − 55) / 200. */
+  speedFrom: 55, attemptDivisor: 200,
+  successBase: 0.70, successPerPoint: 0.005, successMin: 0.4, successMax: 0.95,
+} as const
+export const ASSIST = { base: 0.08, perPoint: 0.004, max: 0.3 } as const
+export const ERROR = { base: 0.02, perDefense: 0.0006, min: 0.005, max: 0.06 } as const
+export const CLUTCH = { fromInning: 7, maxRunDiff: 2, mentalEffect: 0.10 } as const
