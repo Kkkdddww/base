@@ -1,0 +1,103 @@
+// Monthly growth and position changes (CLAUDE.md §5, §4.5).
+// Functions here mutate the player in place: the season loop owns the state.
+
+import { ADAPTATION, GROWTH, POSITION_GROUP } from './constants.ts'
+import { realization } from './player.ts'
+import {
+  BAT_STATS, PITCH_STATS,
+  type BatStat, type FieldPos, type Month, type PitchStat, type Player, type Position, type Stat, type StatValue,
+} from './types.ts'
+
+export interface GrowthContext {
+  month: Month
+  /** In the starting lineup / rotation this month. */
+  starter: boolean
+  /** Training focus (§5): chosen stats ×1.5, the rest ×0.75. Empty/undefined = all ×1.0. */
+  focus?: readonly Stat[]
+  /** Spent the season as cleanup hitter (§6.4). Not used in v0.1. */
+  cleanup?: boolean
+}
+
+const has = (list: readonly number[], m: number) => list.includes(m)
+
+/** Every multiplier except the per-stat training focus. */
+export function baseModifier(p: Player, ctx: GrowthContext): number {
+  let k = GROWTH.typeByYear[p.growthType][p.schoolYear - 1]
+  if (has(GROWTH.winterMonths, ctx.month)) k *= GROWTH.winter
+  if (has(GROWTH.tournamentMonths, ctx.month)) k *= GROWTH.tournament
+  k *= ctx.starter ? GROWTH.starter : GROWTH.bench
+  if (p.twoWay) k *= GROWTH.twoWay
+  if (ctx.cleanup) k *= GROWTH.cleanup
+  return k
+}
+
+export function focusModifier(stat: Stat, focus: readonly Stat[] | undefined): number {
+  if (!focus || focus.length === 0) return 1
+  return focus.includes(stat) ? GROWTH.focus : GROWTH.nonFocus
+}
+
+/** target = start + (cap − start) × r; one month moves 8% × modifier of the way (§5). */
+export function grownValue(s: StatValue, r: number, modifier: number): number {
+  const target = s.start + (s.cap - s.start) * r
+  const next = s.cur + (target - s.cur) * GROWTH.rate * modifier
+  return Math.min(next, s.cap)
+}
+
+/** Which stat sets grow: pitchers → pitching, fielders/DH → batting, two-way → both. */
+export function growingSets(p: Player): { bat: boolean; pitch: boolean } {
+  if (p.twoWay) return { bat: true, pitch: true }
+  return p.position === 'P' ? { bat: false, pitch: true } : { bat: true, pitch: false }
+}
+
+/** Apply one month of growth, then advance any adaptation. Returns per-stat gains (for the §9 growth graph). */
+export function applyMonthlyGrowth(p: Player, ctx: GrowthContext): Partial<Record<Stat, number>> {
+  const r = realization(p)
+  const base = baseModifier(p, ctx)
+  const gains: Partial<Record<Stat, number>> = {}
+  const sets = growingSets(p)
+  const grow = <K extends Stat>(keys: readonly K[], values: Record<K, StatValue>) => {
+    for (const k of keys) {
+      const s = values[k]
+      const next = grownValue(s, r, base * focusModifier(k, ctx.focus))
+      gains[k] = next - s.cur
+      s.cur = next
+    }
+  }
+  if (sets.bat) grow<BatStat>(BAT_STATS, p.bat)
+  if (sets.pitch) grow<PitchStat>(PITCH_STATS, p.pitch)
+  tickAdaptation(p)
+  return gains
+}
+
+export function tickAdaptation(p: Player): void {
+  const a = p.adaptation
+  if (!a) return
+  a.elapsed += 1
+  if (a.elapsed >= a.months) p.adaptation = null
+}
+
+// ── Position change (§4.5) ──────────────────────────────────
+
+/** Months of adaptation for moving from → to, starting in `month`. 0 = none. */
+export function adaptationMonths(from: Position, to: Position, month: Month): number {
+  if (from === to || to === 'DH') return 0
+  let months: number
+  if (to === 'P') months = from === 'P' ? 0 : ADAPTATION.batterToPitcherMonths
+  else if (from === 'P' || from === 'DH') months = ADAPTATION.otherGroupMonths
+  else months = POSITION_GROUP[from] === POSITION_GROUP[to as FieldPos] ? ADAPTATION.sameGroupMonths : ADAPTATION.otherGroupMonths
+  if (months === 0) return 0
+  if (has(GROWTH.winterMonths, month)) months -= ADAPTATION.winterReduction
+  return Math.max(ADAPTATION.minMonths, months)
+}
+
+/**
+ * Move a player. Changing again during adaptation restarts the count at the new position.
+ * Pitching aptitude is not modelled, so the effective-aptitude ramp only affects field positions;
+ * for → 'P' the adaptation still blocks the "적응 중" state shown on the card.
+ */
+export function changePosition(p: Player, to: Position, month: Month): void {
+  if (p.position === to) return
+  const months = adaptationMonths(p.position, to, month)
+  p.position = to
+  p.adaptation = months > 0 ? { to, months, elapsed: 0 } : null
+}
