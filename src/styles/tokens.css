@@ -1,0 +1,41 @@
+/* Design tokens — CLAUDE.md §10. Change values here only. */
+:root {
+  --color-bg: #F2F4F6;
+  --color-card: #FFFFFF;
+  --color-text: #191F28;
+  --color-text-sub: #4E5968;
+  --color-text-sub2: #6B7684; /* lowest-contrast text allowed (>= 4.5:1 on white) */
+  --color-line: #E5E8EB;      /* dividers only, never text */
+
+  --color-primary: #3182F6;
+  --color-primary-strong: #1B64DA;
+  --color-primary-bg: #E8F3FF;
+
+  --color-warn: #B25E00;      /* 각성 / 주의 */
+  --color-warn-bg: #FFF4E0;
+  --color-danger: #D22030;    /* 불만 / 위험 */
+  --color-danger-bg: #FFEEEE;
+
+  --radius-card: 20px;
+  --radius-button: 16px;
+  --radius-chip: 8px;
+
+  --button-height: 56px;
+  --touch-min: 44px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --font: 'Paperlogy', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --fs-caption: 13px;
+  --fs-body: 15px;
+  --fs-title: 20px;
+  --fs-display: 40px;
+  --fs-button: 17px;
+
+  --app-max-width: 390px;
+}
