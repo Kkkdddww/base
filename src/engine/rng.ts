@@ -68,3 +68,8 @@ export function kstDateSeed(now: Date): number {
   const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000)
   return kst.getUTCFullYear() * 10000 + (kst.getUTCMonth() + 1) * 100 + kst.getUTCDate()
 }
+
+/** A shuffled copy (one draw per element). */
+export function shuffle<T>(rng: Rng, xs: readonly T[]): T[] {
+  return [...xs].map((x) => [rng.next(), x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x)
+}

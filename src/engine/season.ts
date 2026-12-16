@@ -3,10 +3,11 @@
 
 import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
-import { RANK_POINTS, STARTING_ROSTER } from './constants.ts'
+import { RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth } from './growth.ts'
-import { createRng, deriveSeed } from './rng.ts'
+import { currentOverall, currentPotential } from './player.ts'
+import { createRng, deriveSeed, shuffle } from './rng.ts'
 import {
   aiFreshmen, autoLineup, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
   pickByCurrent, startersOf, type Region, type School,
@@ -54,6 +55,8 @@ export interface GameState {
   freshmanCandidates: Player[] | null
   /** Reputation 0–1 that shaped the pending/last candidates (§4.7). */
   reputation: number
+  /** Open transfer window (§7.4): players of other schools who asked to move. null = no window / used. */
+  transferOffers: { playerId: string; schoolId: string }[] | null
   /** User's designated ace (§7.1 June). null = auto. */
   aceId: string | null
   /** Players the user fixed as starters at their position (§7.1 April "주전 확정"). */
@@ -95,6 +98,54 @@ export function chooseFreshmen(state: GameState, ids: readonly string[]): void {
   state.freshmanCandidates = null
 }
 export const currentMonth = (s: GameState) => monthAt(s.monthIndex)
+
+// ── Transfers (§7.4, v0.1 simple version) ───────────────────
+
+/**
+ * Bench players (1st/2nd-years) of other schools who want to move (§7.4): one high ceiling, the rest
+ * decoys that look better now. Same lesson as the freshman choice: the visible number misleads.
+ */
+function makeTransferOffers(state: GameState): { playerId: string; schoolId: string }[] {
+  const rng = createRng(deriveSeed(state.runSeed, 2000 + state.monthIndex))
+  const bench: { p: Player; s: School }[] = []
+  for (const s of state.schools) {
+    if (s.isUser) continue
+    const starters = startersOf(autoLineup(s.players))
+    for (const p of s.players) if (p.schoolYear <= 2 && !starters.has(p.id)) bench.push({ p, s })
+  }
+  const gems = shuffle(rng, bench.filter((x) => currentPotential(x.p) >= TRANSFER.gemPotential))
+  const wantPitcher = rng.next() < TRANSFER.gemPitcherShare
+  const gem = gems.find((x) => (x.p.position === 'P') === wantPitcher) ?? gems[0]
+  const decoyPool = bench.filter((x) => currentPotential(x.p) < TRANSFER.decoyMaxPotential)
+    .sort((a, b) => currentOverall(b.p) - currentOverall(a.p))
+  const decoys = shuffle(rng, decoyPool.slice(0, Math.max(TRANSFER.decoys, Math.ceil(decoyPool.length / 5))))
+    .slice(0, TRANSFER.decoys)
+  return shuffle(rng, [...(gem ? [gem] : []), ...decoys]).map((x) => ({ playerId: x.p.id, schoolId: x.s.id }))
+}
+
+/** The open window's offers with their players and schools, for the scout screen. */
+export function transferOffers(state: GameState): { player: Player; school: School }[] {
+  return (state.transferOffers ?? []).flatMap((o) => {
+    const school = state.schools.find((s) => s.id === o.schoolId)
+    const player = school?.players.find((p) => p.id === o.playerId)
+    return player && school ? [{ player, school }] : []
+  })
+}
+
+/** Take one offered player; closes the window for this month. */
+export function acceptTransfer(state: GameState, playerId: string): Player {
+  const offer = transferOffers(state).find((o) => o.player.id === playerId)
+  if (!offer) throw new Error('no such transfer offer')
+  offer.school.players = offer.school.players.filter((p) => p.id !== playerId)
+  offer.player.transfer = { from: offer.school.name, monthIndex: state.monthIndex }
+  userSchool(state).players.push(offer.player)
+  state.transferOffers = null
+  return offer.player
+}
+
+/** A transfer sits out official games for TRANSFER.ineligibleMonths months (§7.4). */
+export const isEligible = (state: GameState, p: Player) =>
+  !p.transfer || state.monthIndex >= p.transfer.monthIndex + TRANSFER.ineligibleMonths
 
 /** Month events and decisions (§7.1), for the office screen and "다음 대회까지 넘기기". */
 export const MONTH_INFO: Record<Month, { event: string; decision: string | null; tournament: TournamentId | null }> = {
@@ -142,6 +193,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     schools,
     freshmanCandidates: cands,
     reputation: 0,
+    transferOffers: null,
     aceId: null,
     pinnedStarters: [],
     battingOrder: null,
@@ -166,7 +218,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
 
 export function lineupFor(state: GameState, s: School): Lineup {
   if (!s.isUser) return autoLineup(s.players)
-  const l = autoLineup(s.players, state.aceId ?? undefined, state.pinnedStarters)
+  const l = autoLineup(s.players.filter((p) => isEligible(state, p)), state.aceId ?? undefined, state.pinnedStarters)
   if (state.battingOrder) {
     const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
     if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
@@ -259,6 +311,12 @@ export function advanceMonth(state: GameState): MonthReport {
 
   state.monthIndex++
   state.finished = state.monthIndex >= RUN_MONTHS
+  // Transfer window opens for the coming January / August (§7.4); closes once that month is played.
+  state.transferOffers = null
+  if (!state.finished && (TRANSFER.windows as readonly number[]).includes(currentMonth(state).month)) {
+    state.transferOffers = makeTransferOffers(state)
+    if (state.transferOffers.length > 0) report.lines.push(`전학 창구: 다른 학교 선수 ${state.transferOffers.length}명이 전학을 원한다`)
+  }
   // End of February: next school year begins. AI freshmen join now; the user's wait for a choice.
   if (month === 2 && !state.finished) {
     for (const s of state.schools) {

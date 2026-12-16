@@ -5,7 +5,12 @@ import { createRng } from './rng.ts'
 import { dailyCandidates, isGem, laterCandidates, pickByCurrent, pickByPotential, reputationFromRank } from './school.ts'
 import { currentOverall } from './player.ts'
 import { recommendedFocus } from './growth.ts'
-import { advanceMonth, chooseFreshmen, lineupFor, newGame as rawNewGame, RUN_MONTHS, userSchool, type GameState } from './season.ts'
+import {
+  acceptTransfer, advanceMonth, chooseFreshmen, currentMonth, isEligible, lineupFor, newGame as rawNewGame, RUN_MONTHS, transferOffers,
+  userSchool, type GameState,
+} from './season.ts'
+import { TRANSFER } from './constants.ts'
+import { startersOf, autoLineup } from './school.ts'
 import { teamStrength } from './strength.ts'
 import { roundRobinPairs } from './tournament.ts'
 
@@ -284,5 +289,80 @@ describe('tiers stay apart (§7.3 "명문은 꾸준하다")', () => {
     expect(avg('mid')).toBeGreaterThan(avg('weak') + 2)
     expect(avg('elite')).toBeGreaterThan(55)
     expect(avg('elite')).toBeLessThan(66)
+  })
+})
+
+describe('전학 (§7.4, v0.1 simple version)', () => {
+  it('a window opens only for January and August, with one high ceiling and decoys', { timeout: 60_000 }, () => {
+    const s = newGame(DATE, 21)
+    let windows = 0
+    while (!s.finished) {
+      const { month } = currentMonth(s)
+      if (s.transferOffers) {
+        windows++
+        expect([1, 8]).toContain(month)
+        const offers = transferOffers(s)
+        expect(offers).toHaveLength(1 + TRANSFER.decoys)
+        const gems = offers.filter((o) => currentPotential(o.player) >= TRANSFER.gemPotential)
+        expect(gems).toHaveLength(1)
+        for (const o of offers) {
+          expect(o.school.isUser).toBe(false)
+          expect(o.player.schoolYear).toBeLessThanOrEqual(2)
+          expect(startersOf(autoLineup(o.school.players)).has(o.player.id)).toBe(false)
+          if (o !== gems[0]) expect(currentPotential(o.player)).toBeLessThan(TRANSFER.decoyMaxPotential)
+        }
+      } else {
+        expect([1, 8]).not.toContain(month)
+      }
+      step(s)
+    }
+    expect(windows).toBe(6)
+  })
+
+  it('taking a player moves them, closes the window and benches them for 3 months', () => {
+    const s = newGame(DATE, 22)
+    playTo(s, 5) // year-1 August
+    const { player, school } = transferOffers(s)[0]
+    acceptTransfer(s, player.id)
+    expect(school.players.some((p) => p.id === player.id)).toBe(false)
+    expect(userSchool(s).players).toContain(player)
+    expect(player.transfer).toEqual({ from: school.name, monthIndex: 5 })
+    expect(s.transferOffers).toBeNull()
+    expect(() => acceptTransfer(s, player.id)).toThrow()
+    for (let i = 0; i < TRANSFER.ineligibleMonths; i++) {
+      expect(isEligible(s, player)).toBe(false)
+      step(s)
+    }
+    expect(isEligible(s, player)).toBe(true)
+  })
+
+  it('offers survive a save/load round trip', () => {
+    const a = newGame(DATE, 23)
+    playTo(a, 5)
+    const b = JSON.parse(JSON.stringify(a)) as GameState
+    expect(transferOffers(b).map((o) => o.player.id)).toEqual(transferOffers(a).map((o) => o.player.id))
+    const id = transferOffers(a)[1].player.id
+    acceptTransfer(a, id)
+    acceptTransfer(b, id)
+    for (let i = 0; i < 6; i++) expect(step(b)).toEqual(step(a))
+  })
+
+  it('taking the high ceiling every window lifts year-3 strength', { timeout: 60_000 }, () => {
+    let diff = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const strength = (transfer: boolean) => {
+        const s = newGame(DATE + seed, seed * 37, pickByPotential)
+        while (s.monthIndex < 29) {
+          if (transfer && s.transferOffers) {
+            const best = transferOffers(s).sort((x, y) => currentPotential(y.player) - currentPotential(x.player))[0]
+            acceptTransfer(s, best.player.id)
+          }
+          step(s, pickByPotential)
+        }
+        return teamStrength(lineupFor(s, userSchool(s))).total
+      }
+      diff += strength(true) - strength(false)
+    }
+    expect(diff / 6).toBeGreaterThan(1)
   })
 })

@@ -9,7 +9,7 @@ import {
   bestOtherPotential, clamp, currentOverall, currentPotential, fieldOverall, generatePlayer, gradeIndex,
   pitcherOverall, potentialGrade, potentialValueInBand, rollPotentialGrade, type PotentialLetter,
 } from './player.ts'
-import { createRng, deriveSeed, int, normal, pick, uniform, type Rng } from './rng.ts'
+import { createRng, deriveSeed, int, normal, pick, shuffle, uniform, type Rng } from './rng.ts'
 import { battingValue, teamStrength } from './strength.ts'
 import { FIELD_POSITIONS, type FieldPos, type Lineup, type Month, type Player, type SchoolYear, type StatValue } from './types.ts'
 
@@ -123,9 +123,8 @@ export function existingMembers(rng: Rng): Player[] {
   const out: Player[] = []
   let good = 0
   // Distinct positions so the 12 existing members cover all 8 spots (§4.7 table: 4 IF, 3 OF).
-  const shuffle = <T,>(xs: readonly T[]) => [...xs].map((x) => [rng.next(), x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x)
-  const infield = shuffle(INFIELD)
-  const outfield = shuffle(OUTFIELD)
+  const infield = shuffle(rng, INFIELD)
+  const outfield = shuffle(rng, OUTFIELD)
   for (const [year, group, count] of S.existing) {
     for (let i = 0; i < count; i++) {
       const role: FieldPos | 'P' = group === 'P' ? 'P' : group === 'C' ? 'C' : group === 'IF' ? infield.pop() ?? pick(rng, INFIELD) : outfield.pop() ?? pick(rng, OUTFIELD)

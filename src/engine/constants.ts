@@ -211,3 +211,19 @@ export const EXPOSURE = {
 export const SCOUT_INTEREST = [
   { maxRank: 10, scouts: [6, 10] }, { maxRank: 30, scouts: [3, 5] }, { maxRank: 100, scouts: [1, 2] },
 ] as const
+
+// ── §7.4 Transfers (v0.1 simple version) ────────────────────
+/**
+ * January and August windows. At the end of the month before, bench players (1st/2nd-years) of other
+ * schools ask to move; the user may take one per window. One has a high ceiling (≥ gemPotential,
+ * a pitcher with `gemPitcherShare`), the others are decoys: better now, ceiling below decoyMaxPotential.
+ * A transfer cannot play official games for `ineligibleMonths` months (the window month counts).
+ */
+export const TRANSFER = {
+  windows: [1, 8],
+  decoys: 2,
+  gemPotential: 78,
+  gemPitcherShare: 0.5,
+  decoyMaxPotential: 65,
+  ineligibleMonths: 3,
+} as const
