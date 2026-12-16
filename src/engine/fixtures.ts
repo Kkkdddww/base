@@ -1,5 +1,6 @@
 // Hand-built players for tests. Not used by the game itself.
 
+import { emptyCareer } from './player.ts'
 import { BAT_STATS, FIELD_POSITIONS, PITCH_STATS, type BatStat, type FieldPos, type PitchStat, type Player, type StatValue } from './types.ts'
 
 const sv = (v: number): StatValue => ({ start: v, cur: v, cap: v })
@@ -41,6 +42,9 @@ export function makePlayer(o: FixtureOptions = {}): Player {
     growthType: 'normal',
     adaptation: null,
     conversions: [],
+    focus: [],
+    entry: { overall: all, potential: all, position: o.position ?? 'SS' },
+    career: emptyCareer(),
   }
 }
 

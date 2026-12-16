@@ -1,0 +1,80 @@
+// Everyday scenes that hint at hidden effort/mental (CLAUDE.md §9).
+// Temporary lines until §12-3 is decided. Never name the trait: show behavior only.
+
+import { mentalTier } from './player.ts'
+import { chance, pick, type Rng } from './rng.ts'
+import type { Month, Player } from './types.ts'
+
+export type SceneKind = 'effortHigh' | 'effortLow' | 'mentalStrong' | 'mentalWeak'
+
+export const SCENES: Record<SceneKind, readonly string[]> = {
+  effortHigh: [
+    '훈련이 끝나고 혼자 남아 배팅을 했다',
+    '새벽에 먼저 나와 운동장을 뛰고 있었다',
+    '쉬는 날에도 배트를 들고 나왔다',
+    '자기 타격 영상을 몇 번이고 돌려 보고 있었다',
+    '선배에게 수비 요령을 물으러 갔다',
+  ],
+  effortLow: [
+    '훈련이 끝나자마자 가장 먼저 짐을 쌌다',
+    '스트레칭을 대충 하고 넘어갔다',
+    '개인 훈련 시간에 휴대폰을 보고 있었다',
+    '지난주와 같은 지적을 또 받았다',
+    '러닝 마지막 바퀴를 걸어서 들어왔다',
+  ],
+  mentalStrong: [
+    '중요한 순간에 오히려 웃고 있었다',
+    '역전당한 뒤에도 더그아웃에서 목소리를 냈다',
+    '삼진을 당하고도 다음 타석을 차분히 기다렸다',
+    '관중석이 시끄러울수록 더 집중했다',
+    '큰 경기 전날에도 평소처럼 잤다',
+  ],
+  mentalWeak: [
+    '결승 전날 밤 잠을 설쳤다',
+    '경기 전 화장실을 몇 번이나 다녀왔다',
+    '관중이 많아지자 표정이 굳었다',
+    '실책 하나에 고개를 오래 숙이고 있었다',
+    '큰 경기 전날 밥을 거의 못 먹었다',
+  ],
+}
+
+export interface Clue {
+  runYear: number
+  month: Month
+  playerId: string
+  text: string
+}
+
+/** A scene tells the truth this often; otherwise it's noise (§9 "단서 하나는 우연일 수 있다"). */
+export const SCENE_TRUTH = 0.75
+export const SCENES_PER_MONTH = 2
+const BIG_GAME_MONTHS: readonly number[] = [6, 7, 10]
+
+function trueKind(p: Player, mental: boolean): SceneKind | null {
+  if (mental) {
+    const t = mentalTier(p.mental)
+    return t === 'strong' ? 'mentalStrong' : t === 'weak' ? 'mentalWeak' : null
+  }
+  if (p.effort >= 60) return 'effortHigh'
+  if (p.effort <= 40) return 'effortLow'
+  return null
+}
+
+export function monthlyScenes(rng: Rng, players: Player[], runYear: number, month: Month): Clue[] {
+  if (players.length === 0) return []
+  const out: Clue[] = []
+  const used = new Set<string>()
+  for (let i = 0; i < SCENES_PER_MONTH; i++) {
+    const pool = players.filter((p) => !used.has(p.id))
+    if (pool.length === 0) break
+    const p = pick(rng, pool)
+    used.add(p.id)
+    const mental = BIG_GAME_MONTHS.includes(month) ? chance(rng, 0.7) : chance(rng, 0.25)
+    const truth = trueKind(p, mental)
+    const kind: SceneKind = truth && chance(rng, SCENE_TRUTH)
+      ? truth
+      : mental ? pick(rng, ['mentalStrong', 'mentalWeak'] as const) : pick(rng, ['effortHigh', 'effortLow'] as const)
+    out.push({ runYear, month, playerId: p.id, text: `${p.name}: ${pick(rng, SCENES[kind])}` })
+  }
+  return out
+}

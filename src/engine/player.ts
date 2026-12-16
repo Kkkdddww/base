@@ -9,7 +9,7 @@ import {
 import { chance, normal, pick, uniform, type Rng } from './rng.ts'
 import {
   BAT_STATS, FIELD_POSITIONS, PITCH_STATS,
-  type BatStat, type FieldPos, type Grade, type GrowthType, type PitchStat, type Player,
+  type BatStat, type Career, type FieldPos, type Grade, type GrowthType, type PitchStat, type Player,
   type Position, type SchoolYear, type StatValue,
 } from './types.ts'
 
@@ -266,7 +266,14 @@ export function generatePlayer(rng: Rng, opts: GenerateOptions): Player {
     growthType: rollGrowthType(rng),
     adaptation: null,
     conversions: [],
+    focus: [],
+    entry: { overall: current, potential, position: role },
+    career: emptyCareer(),
   }
+}
+
+export function emptyCareer(): Career {
+  return { monthsStarter: 0, monthsBench: 0, monthlyGain: [], exposure: 0, highlights: 0, officialAb: 0, officialH: 0 }
 }
 
 // ── Names ───────────────────────────────────────────────────

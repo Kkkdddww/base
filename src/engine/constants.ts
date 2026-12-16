@@ -121,3 +121,72 @@ export const STEAL = {
 export const ASSIST = { base: 0.08, perPoint: 0.004, max: 0.3 } as const
 export const ERROR = { base: 0.02, perDefense: 0.0006, min: 0.005, max: 0.06 } as const
 export const CLUTCH = { fromInning: 7, maxRunDiff: 2, mentalEffect: 0.10 } as const
+
+// ── §4.7 Starting roster ────────────────────────────────────
+export const STARTING_ROSTER = {
+  /** [schoolYear, role-group, count] for the 12 existing members. */
+  existing: [
+    [3, 'P', 2], [3, 'C', 1], [3, 'IF', 2], [3, 'OF', 1],
+    [2, 'P', 2], [2, 'IF', 2], [2, 'OF', 2],
+  ] as const,
+  currentMean: { 3: 34, 2: 30 } as Record<2 | 3, number>,
+  currentSd: 3,
+  capMean: 50,
+  capSd: 6,
+  /** At most one existing member with potential B or better. */
+  maxGoodPotential: 1,
+  freshmen: 7,
+  freshmenPitchers: 2,
+  freshmenCatchers: 1,
+  /** Guarantee one "current F, potential A" freshman (§12-1 default). */
+  guaranteeGem: true,
+} as const
+
+// ── §7.3 Schools ────────────────────────────────────────────
+export const REGIONS = ['서울', '경기·인천', '영남', '호남·충청'] as const
+export const SCHOOLS_PER_REGION = 16
+export type Tier = 'elite' | 'strong' | 'mid' | 'weak'
+export const TIER_COUNTS: Record<Tier, number> = { elite: 8, strong: 16, mid: 24, weak: 16 }
+/** Team strength at creation: N(mean, sd). */
+export const TIER_STRENGTH: Record<Tier, { mean: number; sd: number }> = {
+  elite: { mean: 65, sd: 3 }, strong: { mean: 55, sd: 3 }, mid: { mean: 45, sd: 3 }, weak: { mean: 38, sd: 2 },
+}
+/** Other weak schools are at least this much stronger than the user's school at start (64th). */
+export const USER_START_MARGIN = 3
+export const SCHOOL_COLORS = {
+  pitching: 'velo', hitting: 'power', running: 'speed', defense: 'defense',
+} as const
+export const SCHOOL_ROSTER = {
+  perYear: [6, 8],
+  /** Pitchers per class. */
+  pitchersPerYear: 2,
+} as const
+
+// ── §7.3 Tournament points → national rank ──────────────────
+export const RANK_POINTS = {
+  leagueWin: 1, leagueGroupWin: 2,
+  qualifierEntry: 3, qualifierWin: 2,
+  nationalEntry: 8, nationalWin: 4, nationalChampion: 6,
+  fallWin: 2, fallChampion: 4,
+  /** Last season's points count this much. */
+  carryOver: 0.5,
+} as const
+
+// ── §8 Draft ────────────────────────────────────────────────
+export const DRAFT = {
+  teams: 10, rounds: 10,
+  wG: 0.6, wH: 0.2, wE: 0.2,
+  hMax: 30, eMax: 30,
+  bonusVelo: 3, veloMin: 75,
+  bonusCleanup: 2,
+  bonusArm: 2, armMin: 75,
+  bonusTwoWay: 3, twoWayMin: 60,
+} as const
+export const EXPOSURE = {
+  leagueGroupWin: 2, qualifierEntry: 2, nationalEntry: 6, nationalWin: 2, nationalChampion: 4,
+  fallChampion: 4, highlightEach: 1, highlightMax: 6,
+} as const
+/** Pro scouts in the stands by projected draft rank (§8 clue). */
+export const SCOUT_INTEREST = [
+  { maxRank: 10, scouts: [6, 10] }, { maxRank: 30, scouts: [3, 5] }, { maxRank: 100, scouts: [1, 2] },
+] as const

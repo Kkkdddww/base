@@ -1,0 +1,271 @@
+// Tournaments of one season (CLAUDE.md §7.3) and their side effects:
+// rank points, draft exposure (§8), official batting lines and highlight counts.
+
+import { EXPOSURE, RANK_POINTS } from './constants.ts'
+import { highlightCandidates, pickHighlights, simulateGame, type GameEvent, type GameResult, type Highlight } from './game.ts'
+import type { Rng } from './rng.ts'
+import type { Region, School } from './school.ts'
+import type { Lineup, Player } from './types.ts'
+
+export type TournamentId = 'league' | 'qualifier' | 'national' | 'fall'
+export const TOURNAMENT_NAME: Record<TournamentId, string> = {
+  league: '주말리그', qualifier: '전국대회 예선', national: '전국대회 본선', fall: '가을 대회',
+}
+
+export interface Entry {
+  school: School
+  lineup: Lineup
+}
+
+export interface UserGame {
+  tournament: TournamentId
+  round: string
+  opponent: string
+  home: boolean
+  result: GameResult
+  won: boolean
+}
+
+/** Mutable per-run bookkeeping the tournaments write into. */
+export interface TournamentBook {
+  /** Rank points this season, by school id. */
+  points: Record<string, number>
+  /** Games the user's school played this month (for the month report). */
+  userGames: UserGame[]
+  /** Highlight candidates of the user's games in the current tournament. */
+  userHighlights: Highlight[]
+}
+
+// ── Single game with bookkeeping ────────────────────────────
+
+/** Is this player inside the §8 exposure window (2nd-year fall … 3rd-year July)? */
+function inExposureWindow(p: Player, t: TournamentId): boolean {
+  return t === 'fall' ? p.schoolYear === 2 : p.schoolYear === 3
+}
+
+function isHighlightEvent(e: GameEvent, playerId: string): boolean {
+  if (e.kind === 'pa') return e.batter === playerId && e.result === 'HR'
+  if (e.kind === 'caughtStealing') return e.catcher === playerId && e.inning >= 7
+  if (e.kind === 'assist') return e.fielder === playerId && e.inning >= 7
+  return false
+}
+
+export function playMatch(
+  rng: Rng, book: TournamentBook, t: TournamentId, round: string, home: Entry, away: Entry,
+): { winner: Entry; loser: Entry; result: GameResult } {
+  const result = simulateGame(rng, home.lineup, away.lineup, { official: true })
+  const winner = result.winner === 'home' ? home : away
+  const loser = winner === home ? away : home
+
+  // Official batting lines and highlight counts for every player in the game.
+  for (const entry of [home, away]) {
+    for (const p of entry.lineup.batters) {
+      const line = result.batting[p.id]
+      if (line) {
+        p.career.officialAb += line.ab
+        p.career.officialH += line.h
+      }
+    }
+    for (const p of [...entry.lineup.batters, entry.lineup.ace, ...entry.lineup.bullpen]) {
+      if (!inExposureWindow(p, t)) continue
+      const starred = result.winningHit === p.id || result.events.some((e) => isHighlightEvent(e, p.id))
+      if (starred) p.career.highlights++
+    }
+  }
+
+  const user = home.school.isUser ? home : away.school.isUser ? away : null
+  if (user) {
+    const side = user === home ? 'home' : 'away'
+    const players = new Map<string, Player>()
+    for (const p of [...user.lineup.batters, user.lineup.ace, ...user.lineup.bullpen]) players.set(p.id, p)
+    const opp = user === home ? away : home
+    book.userGames.push({ tournament: t, round, opponent: opp.school.name, home: user === home, result, won: winner === user })
+    book.userHighlights.push(...highlightCandidates(result, side, players, round))
+  }
+  return { winner, loser, result }
+}
+
+const addPoints = (book: TournamentBook, s: School, n: number) => {
+  book.points[s.id] = (book.points[s.id] ?? 0) + n
+}
+
+/** Give §8 exposure to everyone who started for `e` in tournament `t`. */
+function expose(e: Entry, t: TournamentId, n: number) {
+  for (const p of [...e.lineup.batters, e.lineup.ace, ...e.lineup.bullpen.slice(0, 2)]) {
+    if (inExposureWindow(p, t)) p.career.exposure += n
+  }
+}
+
+/** Exposure E for the draft (§8): tournament points plus capped highlight count, max 30. */
+export function exposureScore(p: Player): number {
+  const h = Math.min(EXPOSURE.highlightMax, p.career.highlights) * EXPOSURE.highlightEach
+  return Math.min(30, p.career.exposure + h)
+}
+
+// ── Weekend league (Apr–May) ────────────────────────────────
+
+export interface LeagueGroup {
+  region: Region
+  name: string
+  schoolIds: string[]
+  wins: Record<string, number>
+  losses: Record<string, number>
+  /** Run differential, first tiebreaker after wins. */
+  diff: Record<string, number>
+  roundsPlayed: number
+}
+
+/** Two groups of 8 per region, snake-seeded by current national rank. */
+export function makeLeagueGroups(schools: School[], rankOf: (id: string) => number): LeagueGroup[] {
+  const out: LeagueGroup[] = []
+  const regions = [...new Set(schools.map((s) => s.region))]
+  for (const region of regions) {
+    const list = schools.filter((s) => s.region === region).sort((a, b) => rankOf(a.id) - rankOf(b.id))
+    const a: string[] = []
+    const b: string[] = []
+    list.forEach((s, i) => ((i % 4 === 0 || i % 4 === 3) ? a : b).push(s.id))
+    for (const [name, ids] of [['A', a], ['B', b]] as const) {
+      const zero = () => Object.fromEntries(ids.map((id) => [id, 0]))
+      out.push({ region, name: `${region} ${name}조`, schoolIds: ids, wins: zero(), losses: zero(), diff: zero(), roundsPlayed: 0 })
+    }
+  }
+  return out
+}
+
+/** Circle-method pairings for round `r` (0-based) of an 8-team round robin. */
+export function roundRobinPairs(n: number, r: number): [number, number][] {
+  const idx = Array.from({ length: n }, (_, i) => i)
+  const rest = idx.slice(1)
+  const rot = [...rest.slice(rest.length - (r % rest.length)), ...rest.slice(0, rest.length - (r % rest.length))]
+  const order = [0, ...rot]
+  const pairs: [number, number][] = []
+  for (let i = 0; i < n / 2; i++) pairs.push([order[i], order[n - 1 - i]])
+  return pairs
+}
+
+export function playLeagueRounds(rng: Rng, book: TournamentBook, groups: LeagueGroup[], entries: Map<string, Entry>, rounds: number) {
+  for (const g of groups) {
+    for (let k = 0; k < rounds && g.roundsPlayed < 7; k++, g.roundsPlayed++) {
+      for (const [i, j] of roundRobinPairs(8, g.roundsPlayed)) {
+        const home = entries.get(g.schoolIds[(g.roundsPlayed % 2) ? i : j])!
+        const away = entries.get(g.schoolIds[(g.roundsPlayed % 2) ? j : i])!
+        const { winner, loser, result } = playMatch(rng, book, 'league', `주말리그 ${g.roundsPlayed + 1}차전`, home, away)
+        g.wins[winner.school.id]++
+        g.losses[loser.school.id]++
+        const margin = Math.abs(result.score.home - result.score.away)
+        g.diff[winner.school.id] += margin
+        g.diff[loser.school.id] -= margin
+        addPoints(book, winner.school, RANK_POINTS.leagueWin)
+      }
+    }
+  }
+}
+
+/** Final standings of a group, best first. */
+export function standings(g: LeagueGroup): string[] {
+  return [...g.schoolIds].sort((a, b) => g.wins[b] - g.wins[a] || g.diff[b] - g.diff[a] || a.localeCompare(b))
+}
+
+/** After round 7: group winners get points/exposure; returns top 4 of each group. */
+export function finishLeague(book: TournamentBook, groups: LeagueGroup[], entries: Map<string, Entry>): Map<string, string[]> {
+  const qualified = new Map<string, string[]>()
+  for (const g of groups) {
+    const s = standings(g)
+    const first = entries.get(s[0])!
+    addPoints(book, first.school, RANK_POINTS.leagueGroupWin)
+    expose(first, 'league', EXPOSURE.leagueGroupWin)
+    qualified.set(g.name, s.slice(0, 4))
+  }
+  return qualified
+}
+
+// ── Knockouts ───────────────────────────────────────────────
+
+export interface KnockoutResult {
+  champion: Entry
+  runnerUp: Entry
+  /** Wins per school id. */
+  wins: Record<string, number>
+  /** Round each school went out in (0 = first round), champion = number of rounds. */
+  reached: Record<string, number>
+}
+
+const ROUND_NAMES: Record<number, string[]> = {
+  3: ['8강', '4강', '결승'],
+  4: ['16강', '8강', '4강', '결승'],
+}
+
+/** Single elimination over a bracket given in seeded order (adjacent pairs meet). Higher seed hosts. */
+export function knockout(rng: Rng, book: TournamentBook, t: TournamentId, bracket: Entry[], label: string): KnockoutResult {
+  const rounds = Math.log2(bracket.length)
+  const names = ROUND_NAMES[rounds] ?? []
+  const wins: Record<string, number> = {}
+  const reached: Record<string, number> = {}
+  for (const e of bracket) {
+    wins[e.school.id] = 0
+    reached[e.school.id] = 0
+  }
+  let alive = bracket
+  let runnerUp = bracket[1]
+  for (let r = 0; r < rounds; r++) {
+    const next: Entry[] = []
+    for (let i = 0; i < alive.length; i += 2) {
+      const { winner, loser } = playMatch(rng, book, t, `${label} ${names[r] ?? `${r + 1}회전`}`, alive[i], alive[i + 1])
+      wins[winner.school.id]++
+      reached[winner.school.id] = r + 1
+      next.push(winner)
+      if (r === rounds - 1) runnerUp = loser
+    }
+    alive = next
+  }
+  return { champion: alive[0], runnerUp, wins, reached }
+}
+
+/** Regional qualifier (Jun): A1–B4, B2–A3, B1–A4, A2–B3. Both finalists go to nationals. */
+export function playQualifier(rng: Rng, book: TournamentBook, region: Region, groupA: Entry[], groupB: Entry[]): KnockoutResult {
+  const bracket = [groupA[0], groupB[3], groupB[1], groupA[2], groupB[0], groupA[3], groupA[1], groupB[2]]
+  for (const e of bracket) {
+    addPoints(book, e.school, RANK_POINTS.qualifierEntry)
+    expose(e, 'qualifier', EXPOSURE.qualifierEntry)
+  }
+  const res = knockout(rng, book, 'qualifier', bracket, `${region} 예선`)
+  for (const [id, w] of Object.entries(res.wins)) {
+    const e = bracket.find((x) => x.school.id === id)!
+    addPoints(book, e.school, w * RANK_POINTS.qualifierWin)
+  }
+  return res
+}
+
+/** Nationals (Jul): 8 teams, region champions meet another region's runner-up first. */
+export function playNational(rng: Rng, book: TournamentBook, champs: Entry[], runnersUp: Entry[]): KnockoutResult {
+  const bracket = [champs[0], runnersUp[1], champs[2], runnersUp[3], champs[1], runnersUp[0], champs[3], runnersUp[2]]
+  for (const e of bracket) {
+    addPoints(book, e.school, RANK_POINTS.nationalEntry)
+    expose(e, 'national', EXPOSURE.nationalEntry)
+  }
+  const res = knockout(rng, book, 'national', bracket, '본선')
+  for (const e of bracket) {
+    const w = res.wins[e.school.id]
+    addPoints(book, e.school, w * RANK_POINTS.nationalWin)
+    expose(e, 'national', w * EXPOSURE.nationalWin)
+  }
+  addPoints(book, res.champion.school, RANK_POINTS.nationalChampion)
+  expose(res.champion, 'national', EXPOSURE.nationalChampion)
+  return res
+}
+
+/** Fall (Oct): 16 teams per region, seeded by national rank (1v16, 8v9, …). 1st/2nd-years only. */
+export function playFall(rng: Rng, book: TournamentBook, region: Region, seeded: Entry[]): KnockoutResult {
+  const order = [1, 16, 8, 9, 5, 12, 4, 13, 6, 11, 3, 14, 7, 10, 2, 15]
+  const bracket = order.map((s) => seeded[s - 1])
+  const res = knockout(rng, book, 'fall', bracket, `${region} 가을`)
+  for (const e of bracket) addPoints(book, e.school, res.wins[e.school.id] * RANK_POINTS.fallWin)
+  addPoints(book, res.champion.school, RANK_POINTS.fallChampion)
+  expose(res.champion, 'fall', EXPOSURE.fallChampion)
+  return res
+}
+
+/** The user's best three lines for a tournament (§6.3). */
+export function userHighlights(book: TournamentBook): Highlight[] {
+  return pickHighlights(book.userHighlights, 3)
+}

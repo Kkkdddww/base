@@ -1,0 +1,328 @@
+// One run: 36 months from year-1 March (CLAUDE.md §7). `advanceMonth` is the only way time passes.
+// The state is plain JSON (plus Player objects) so it can be saved as-is, RNG state included (§2).
+
+import { monthAt } from './calendar.ts'
+import { monthlyScenes, type Clue } from './clues.ts'
+import { RANK_POINTS } from './constants.ts'
+import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
+import { applyMonthlyGrowth } from './growth.ts'
+import { createRng, deriveSeed } from './rng.ts'
+import {
+  aiFreshmen, autoLineup, createSchools, dailyFreshmen, existingMembers, fillPositions, laterFreshmen,
+  startersOf, type Region, type School,
+} from './school.ts'
+import { teamStrength } from './strength.ts'
+import {
+  finishLeague, makeLeagueGroups, playFall, playLeagueRounds, playNational, playQualifier, userHighlights,
+  TOURNAMENT_NAME, type Entry, type LeagueGroup, type TournamentBook, type TournamentId,
+} from './tournament.ts'
+import type { Lineup, Month, Player, SchoolYear } from './types.ts'
+
+export const SAVE_VERSION = 1
+export const RUN_MONTHS = 36
+
+export interface GameSummary {
+  tournament: TournamentId
+  round: string
+  opponent: string
+  score: string
+  won: boolean
+}
+
+export interface MonthReport {
+  runYear: number
+  month: Month
+  /** One-line results, newest information first. */
+  lines: string[]
+  games: GameSummary[]
+  highlights: string[]
+  clues: Clue[]
+  /** The user's 3rd-years in September. */
+  draft: DraftPick[]
+}
+
+export interface GameState {
+  version: number
+  /** KST date seed of "오늘의 신입생" (§2). */
+  dateSeed: number
+  runSeed: number
+  rngState: number
+  /** Months already played (0 = about to play year-1 March). */
+  monthIndex: number
+  schools: School[]
+  /** User's designated ace (§7.1 June). null = auto. */
+  aceId: string | null
+  /** User's batting order by player id. null = recommended order. */
+  battingOrder: string[] | null
+  league: LeagueGroup[] | null
+  /** Top 4 of each league group, by group name. */
+  leagueQualified: Record<string, string[]>
+  /** Region → [champion id, runner-up id] of the June qualifier. */
+  qualifierFinalists: Partial<Record<Region, [string, string]>>
+  points: Record<string, number>
+  lastPoints: Record<string, number>
+  /** National rank 1–64 by school id. */
+  rank: Record<string, number>
+  /** The user's drafted/undrafted 3rd-years, every year. */
+  draftHistory: DraftPick[]
+  /** The user's players who left after the draft (for cards and records). */
+  alumni: Player[]
+  clues: Clue[]
+  reports: MonthReport[]
+  /** Best tournament result per run year, e.g. "전국대회 본선 4강". */
+  bestResult: Record<number, string>
+  finished: boolean
+}
+
+export const userSchool = (s: GameState) => s.schools.find((x) => x.isUser)!
+export const currentMonth = (s: GameState) => monthAt(s.monthIndex)
+
+/** Month events and decisions (§7.1), for the office screen and "다음 대회까지 넘기기". */
+export const MONTH_INFO: Record<Month, { event: string; decision: string | null; tournament: TournamentId | null }> = {
+  3: { event: '신입생 입부', decision: '잠재력 확인, 포지션 배치', tournament: null },
+  4: { event: '주말리그 개막', decision: '주전 확정', tournament: 'league' },
+  5: { event: '주말리그', decision: null, tournament: 'league' },
+  6: { event: '전국대회 예선', decision: '에이스 지정', tournament: 'qualifier' },
+  7: { event: '전국대회 본선', decision: null, tournament: 'national' },
+  8: { event: '여름 훈련', decision: '훈련 방향', tournament: null },
+  9: { event: '프로 드래프트', decision: null, tournament: null },
+  10: { event: '가을 대회', decision: '새 에이스 지정', tournament: 'fall' },
+  11: { event: '진로 정리', decision: null, tournament: null },
+  12: { event: '시즌 결산', decision: null, tournament: null },
+  1: { event: '겨울 훈련', decision: null, tournament: null },
+  2: { event: '동계훈련', decision: '포지션 전향, 훈련 방향', tournament: null },
+}
+
+/** Growth callback used when aging AI rosters at creation (starter growth, no focus). */
+const ageGrow = (p: Player, month: Month) => {
+  applyMonthlyGrowth(p, { month, starter: true })
+}
+
+// ── New game ────────────────────────────────────────────────
+
+export function newGame(dateSeed: number, runSeed: number): GameState {
+  const rng = createRng(deriveSeed(runSeed, 0x1))
+  const userPlayers = [...existingMembers(rng), ...dailyFreshmen(dateSeed)]
+  const schools = createSchools(runSeed, userPlayers, ageGrow)
+  // Aging AI rosters used the growth function, which logs careers; start everyone clean.
+  for (const s of schools) for (const p of s.players) {
+    p.career.monthsStarter = 0
+    p.career.monthsBench = 0
+    p.career.monthlyGain = []
+  }
+  const state: GameState = {
+    version: SAVE_VERSION,
+    dateSeed,
+    runSeed,
+    rngState: rng.state(),
+    monthIndex: 0,
+    schools,
+    aceId: null,
+    battingOrder: null,
+    league: null,
+    leagueQualified: {},
+    qualifierFinalists: {},
+    points: {},
+    lastPoints: {},
+    rank: {},
+    draftHistory: [],
+    alumni: [],
+    clues: [],
+    reports: [],
+    bestResult: {},
+    finished: false,
+  }
+  updateRanks(state)
+  return state
+}
+
+// ── Lineups ─────────────────────────────────────────────────
+
+export function lineupFor(state: GameState, s: School): Lineup {
+  if (!s.isUser) return autoLineup(s.players)
+  const l = autoLineup(s.players, state.aceId ?? undefined)
+  if (state.battingOrder) {
+    const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
+    if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
+  }
+  return l
+}
+
+// ── Ranking (§7.3) ──────────────────────────────────────────
+
+export function updateRanks(state: GameState): void {
+  const score = (s: School) => (state.points[s.id] ?? 0) + RANK_POINTS.carryOver * (state.lastPoints[s.id] ?? 0)
+  const strength = new Map(state.schools.map((s) => [s.id, teamStrength(autoLineup(s.players)).total]))
+  const sorted = [...state.schools].sort((a, b) => score(b) - score(a) || strength.get(b.id)! - strength.get(a.id)!)
+  state.rank = Object.fromEntries(sorted.map((s, i) => [s.id, i + 1]))
+}
+
+// ── Advance one month ───────────────────────────────────────
+
+export function advanceMonth(state: GameState): MonthReport {
+  if (state.finished) throw new Error('run finished')
+  const { runYear, month } = currentMonth(state)
+  const rng = createRng(state.rngState)
+  const user = userSchool(state)
+  const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [] }
+
+  // ① Events: new school year in March (year 2+).
+  if (month === 3 && runYear > 1) {
+    for (const s of state.schools) {
+      for (const p of s.players) p.schoolYear = Math.min(3, p.schoolYear + 1) as SchoolYear
+      s.players.push(...(s.isUser ? laterFreshmen(state.runSeed, runYear) : aiFreshmen(rng, s)))
+    }
+    state.lastPoints = state.points
+    state.points = {}
+    state.aceId = null
+    state.battingOrder = null
+    report.lines.push(`${runYear}년차 시작: 신입생 ${user.players.filter((p) => p.schoolYear === 1).length}명이 입부했다`)
+  }
+  for (const s of state.schools) {
+    if (!s.isUser || needsFill(s.players)) fillPositions(s.players, month)
+  }
+
+  // ② Games.
+  const lineups = new Map(state.schools.map((s) => [s.id, lineupFor(state, s)]))
+  const entries = new Map<string, Entry>(state.schools.map((s) => [s.id, { school: s, lineup: lineups.get(s.id)! }]))
+  const book: TournamentBook = { points: state.points, userGames: [], userHighlights: [] }
+  const tournament = MONTH_INFO[month].tournament
+  if (tournament) playTournamentMonth(state, rng, book, entries, month, runYear, report)
+  report.games = book.userGames.map((g) => ({
+    tournament: g.tournament,
+    round: g.round,
+    opponent: g.opponent,
+    score: g.home ? `${g.result.score.home}:${g.result.score.away}` : `${g.result.score.away}:${g.result.score.home}`,
+    won: g.won,
+  }))
+  report.highlights = userHighlights(book).map((h) => h.text)
+  if (tournament) updateRanks(state)
+
+  // Scouts in the stands before the draft (§8 clue).
+  if (month === 6 || month === 7) {
+    const proj = projectedRanks(state.schools)
+    const watched = user.players
+      .filter((p) => p.schoolYear === 3)
+      .map((p) => ({ p, n: scoutsInStands(rng, proj.get(p.id) ?? 999) }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n)
+    for (const { p, n } of watched.slice(0, 2)) report.lines.push(`관중석에 프로 스카우트 ${n}명, ${p.name} 쪽을 지켜봤다`)
+  }
+
+  // ③ Growth for every player in the country.
+  for (const s of state.schools) {
+    const starters = startersOf(lineups.get(s.id)!)
+    for (const p of s.players) applyMonthlyGrowth(p, { month, starter: starters.has(p.id) })
+  }
+
+  // ④ Clues.
+  report.clues = monthlyScenes(rng, user.players, runYear, month)
+  state.clues.push(...report.clues)
+  if (state.clues.length > 120) state.clues.splice(0, state.clues.length - 120)
+
+  // September: draft, then every 3rd-year leaves (§7.2).
+  if (month === 9) {
+    const picks = runDraft(rng, state.schools)
+    const mine = picks.filter((d) => d.schoolId === user.id)
+    report.draft = mine
+    state.draftHistory.push(...mine)
+    const drafted = mine.filter((d) => d.pick !== null)
+    report.lines.push(drafted.length > 0
+      ? `프로 드래프트: ${drafted.map((d) => `${d.name} ${d.round}라운드`).join(', ')}`
+      : '프로 드래프트: 이번에는 지명된 선수가 없다')
+    for (const s of state.schools) {
+      if (s.isUser) state.alumni.push(...s.players.filter((p) => p.schoolYear === 3))
+      s.players = s.players.filter((p) => p.schoolYear !== 3)
+    }
+    if (state.aceId && !user.players.some((p) => p.id === state.aceId)) state.aceId = null
+    state.battingOrder = null
+  }
+  if (month === 12) report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
+
+  state.monthIndex++
+  state.rngState = rng.state()
+  state.finished = state.monthIndex >= RUN_MONTHS
+  state.reports.push(report)
+  if (state.reports.length > RUN_MONTHS) state.reports.shift()
+  return report
+}
+
+function needsFill(players: Player[]): boolean {
+  const has = (pos: string) => players.some((p) => p.position === pos)
+  return players.filter((p) => p.position === 'P').length < 2 || !(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'] as const).every(has)
+}
+
+function setBest(state: GameState, runYear: number, text: string, rank: number) {
+  const prev = state.bestResult[runYear]
+  const prevRank = prev ? Number(prev.split('|')[0]) : 0
+  if (rank >= prevRank) state.bestResult[runYear] = `${rank}|${text}`
+}
+
+/** Best result text of a year ("전국대회 본선 4강"), or null. */
+export const bestResultText = (state: GameState, runYear: number) => state.bestResult[runYear]?.split('|')[1] ?? null
+
+function playTournamentMonth(
+  state: GameState, rng: ReturnType<typeof createRng>, book: TournamentBook, entries: Map<string, Entry>,
+  month: Month, runYear: number, report: MonthReport,
+) {
+  const user = userSchool(state)
+  const regions = [...new Set(state.schools.map((s) => s.region))] as Region[]
+  const ROUND_LABEL = ['1회전 탈락', '2회전 탈락', '4강', '준우승']
+
+  if (month === 4) {
+    state.league = makeLeagueGroups(state.schools, (id) => state.rank[id])
+    playLeagueRounds(rng, book, state.league, entries, 4)
+    const g = state.league.find((x) => x.schoolIds.includes(user.id))!
+    report.lines.push(`주말리그 ${g.wins[user.id]}승 ${g.losses[user.id]}패 (${g.name})`)
+  } else if (month === 5 && state.league) {
+    playLeagueRounds(rng, book, state.league, entries, 3)
+    const q = finishLeague(book, state.league, entries)
+    state.leagueQualified = Object.fromEntries(q)
+    const g = state.league.find((x) => x.schoolIds.includes(user.id))!
+    const place = q.get(g.name)!.indexOf(user.id)
+    const record = `${g.wins[user.id]}승 ${g.losses[user.id]}패`
+    report.lines.push(place >= 0 ? `주말리그 ${record}, 조 ${place + 1}위로 예선 진출` : `주말리그 ${record}, 예선 진출 실패`)
+    setBest(state, runYear, place >= 0 ? '주말리그 통과' : '주말리그 탈락', place >= 0 ? 2 : 1)
+  } else if (month === 6) {
+    state.qualifierFinalists = {}
+    for (const region of regions) {
+      const groups = Object.entries(state.leagueQualified).filter(([name]) => name.startsWith(region))
+      const [a, b] = groups.sort(([x], [y]) => x.localeCompare(y)).map(([, ids]) => ids.map((id) => entries.get(id)!))
+      if (!a || !b) continue
+      const res = playQualifier(rng, book, region, a, b)
+      state.qualifierFinalists[region] = [res.champion.school.id, res.runnerUp.school.id]
+      if (res.reached[user.id] !== undefined) {
+        const won = res.champion.school.id === user.id
+        const final = won || res.runnerUp.school.id === user.id
+        report.lines.push(won ? '전국대회 예선 우승, 본선 진출' : final ? '전국대회 예선 준우승, 본선 진출' : `전국대회 예선 ${ROUND_LABEL[res.reached[user.id]]}`)
+        setBest(state, runYear, final ? '전국대회 본선 진출' : '전국대회 예선 진출', final ? 4 : 3)
+      }
+    }
+  } else if (month === 7) {
+    const champs = regions.map((r) => entries.get(state.qualifierFinalists[r]![0])!)
+    const runners = regions.map((r) => entries.get(state.qualifierFinalists[r]![1])!)
+    const res = playNational(rng, book, champs, runners)
+    report.lines.push(`전국대회 우승: ${res.champion.school.name}`)
+    if (res.reached[user.id] !== undefined) {
+      const won = res.champion.school.id === user.id
+      const text = won ? '전국대회 우승' : `전국대회 본선 ${['8강', '4강', '준우승'][res.reached[user.id]]}`
+      report.lines.unshift(text)
+      setBest(state, runYear, text, 5 + res.reached[user.id] + (won ? 1 : 0))
+    }
+  } else if (month === 10) {
+    for (const region of regions) {
+      const seeded = state.schools
+        .filter((s) => s.region === region)
+        .sort((a, b) => state.rank[a.id] - state.rank[b.id])
+        .map((s) => entries.get(s.id)!)
+      const res = playFall(rng, book, region, seeded)
+      if (res.reached[user.id] !== undefined) {
+        const won = res.champion.school.id === user.id
+        report.lines.push(won ? '가을 대회 우승' : `가을 대회 ${['16강', '8강', '4강', '준우승'][res.reached[user.id]]}`)
+      }
+    }
+  }
+  if (book.userGames.length === 0 && MONTH_INFO[month].tournament) {
+    report.lines.push(`${TOURNAMENT_NAME[MONTH_INFO[month].tournament!]}: 경기 없음`)
+  }
+}

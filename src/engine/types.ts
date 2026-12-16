@@ -56,6 +56,25 @@ export interface Player {
   adaptation: Adaptation | null
   /** Every position change, oldest first (draft card "전향 기록", highlight weighting). */
   conversions: { from: Position; to: Position }[]
+  /** Training focus (§5). Empty = no direction. */
+  focus: Stat[]
+  /** Snapshot at enrollment, for the draft card ("입학 F → 졸업 A"). */
+  entry: { overall: number; potential: number; position: Position }
+  career: Career
+}
+
+export interface Career {
+  monthsStarter: number
+  monthsBench: number
+  /** Total stat gain of the growing set, one entry per month (newest last, keep 12). §9 growth graph. */
+  monthlyGain: number[]
+  /** Draft exposure points E (§8), already capped at 30 when read. */
+  exposure: number
+  /** Highlight appearances in official games (§8 E, max 6 counted). */
+  highlights: number
+  /** Official-game batting, for the "대회 타율" clue. */
+  officialAb: number
+  officialH: number
 }
 
 /** A team as it takes the field for one game (CLAUDE.md §6). */

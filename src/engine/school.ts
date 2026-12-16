@@ -1,0 +1,315 @@
+// Schools, rosters and auto lineups (CLAUDE.md §4.7, §7.3).
+
+import {
+  FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
+  STARTING_ROSTER, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type Tier,
+} from './constants.ts'
+import { changePosition } from './growth.ts'
+import {
+  bestOtherPotential, clamp, currentOverall, currentPotential, fieldOverall, generatePlayer, gradeIndex,
+  pitcherOverall, potentialGrade, potentialValueInBand, rollPotentialGrade, type PotentialLetter,
+} from './player.ts'
+import { createRng, deriveSeed, int, normal, pick, uniform, type Rng } from './rng.ts'
+import { battingValue, teamStrength } from './strength.ts'
+import { FIELD_POSITIONS, type FieldPos, type Lineup, type Month, type Player, type SchoolYear, type StatValue } from './types.ts'
+
+export type Region = (typeof REGIONS)[number]
+export type SchoolColor = keyof typeof SCHOOL_COLORS
+
+export interface School {
+  id: string
+  name: string
+  region: Region
+  tier: Tier
+  color: SchoolColor
+  isUser: boolean
+  /**
+   * Recruiting quality: every freshman's stats are multiplied by this (§7.3 "명문은 꾸준하다").
+   * Set once when the school is created so it keeps its level year after year. 1 for the user.
+   */
+  quality: number
+  players: Player[]
+}
+
+const INFIELD: readonly FieldPos[] = ['1B', '2B', '3B', 'SS']
+const OUTFIELD: readonly FieldPos[] = ['LF', 'CF', 'RF']
+
+/** Placeholder names until §12-2 is decided. Deliberately not real school names. */
+export function placeholderSchoolName(region: Region, n: number): string {
+  const short = region === '경기·인천' ? '경인' : region === '호남·충청' ? '호충' : region
+  return `${short}${n}고`
+}
+export const USER_SCHOOL_NAME = '우리 고교'
+
+// ── Generation ──────────────────────────────────────────────
+
+export interface FreshmanOptions {
+  role: FieldPos | 'P'
+  dist?: Parameters<typeof rollPotentialGrade>[1]
+  grade?: PotentialLetter
+  current?: number
+  misplaced?: boolean
+  schoolYear?: SchoolYear
+  color?: SchoolColor
+}
+
+export function makeFreshman(rng: Rng, o: FreshmanOptions): Player {
+  const g = o.grade ?? rollPotentialGrade(rng, o.dist ?? FRESHMAN_POTENTIAL)
+  return generatePlayer(rng, {
+    schoolYear: o.schoolYear ?? 1,
+    role: o.role,
+    potential: potentialValueInBand(rng, g),
+    current: o.current ?? uniform(rng, ...FRESHMAN_CURRENT),
+    misplaced: o.misplaced,
+    schoolColorStat: o.color ? SCHOOL_COLORS[o.color] : undefined,
+  })
+}
+
+/** Roles for one class: pitchers, then a spread of fielders. */
+function classRoles(rng: Rng, size: number, pitchers: number): (FieldPos | 'P')[] {
+  const roles: (FieldPos | 'P')[] = Array.from({ length: pitchers }, () => 'P' as const)
+  const pool: FieldPos[] = ['C', 'SS', 'CF', '2B', '3B', 'RF', 'LF', '1B']
+  let i = int(rng, 0, pool.length - 1)
+  while (roles.length < size) roles.push(pool[i++ % pool.length])
+  return roles
+}
+
+/**
+ * "오늘의 신입생" (§4.7): same 7 players for everyone on a KST date.
+ * 2 pitchers, 1 catcher, 4 fielders; optionally guarantees one "current F, potential A".
+ */
+export function dailyFreshmen(dateSeed: number, schoolYear: SchoolYear = 1): Player[] {
+  const rng = createRng(deriveSeed(dateSeed, 0xf7e5))
+  const S = STARTING_ROSTER
+  const roles: (FieldPos | 'P')[] = [
+    ...Array.from({ length: S.freshmenPitchers }, () => 'P' as const),
+    ...Array.from({ length: S.freshmenCatchers }, () => 'C' as const),
+  ]
+  while (roles.length < S.freshmen) roles.push(pick(rng, FIELD_POSITIONS.filter((p) => p !== 'C')))
+  const players = roles.map((role) => makeFreshman(rng, { role, schoolYear }))
+  if (S.guaranteeGem && !players.some(isGem)) {
+    const idx = players.findIndex((p, i) => i >= S.freshmenPitchers + S.freshmenCatchers && !isGem(p))
+    players[idx] = makeFreshman(rng, { role: players[idx].position as FieldPos, grade: 'A', current: uniform(rng, 18, 29.5), schoolYear })
+  }
+  return players
+}
+
+export const isGem = (p: Player) => currentOverall(p) < 30 && gradeIndex(potentialGrade(currentPotential(p))) <= gradeIndex('A')
+
+/** Freshmen for later years of a run (seeded by run + year), same distribution. */
+export function laterFreshmen(runSeed: number, runYear: number): Player[] {
+  return dailyFreshmen(deriveSeed(runSeed, 1000 + runYear))
+}
+
+/** The 12 existing members of the user's school (§4.7). */
+export function existingMembers(rng: Rng): Player[] {
+  const S = STARTING_ROSTER
+  const out: Player[] = []
+  let good = 0
+  // Distinct positions so the 12 existing members cover all 8 spots (§4.7 table: 4 IF, 3 OF).
+  const shuffle = <T,>(xs: readonly T[]) => [...xs].map((x) => [rng.next(), x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x)
+  const infield = shuffle(INFIELD)
+  const outfield = shuffle(OUTFIELD)
+  for (const [year, group, count] of S.existing) {
+    for (let i = 0; i < count; i++) {
+      const role: FieldPos | 'P' = group === 'P' ? 'P' : group === 'C' ? 'C' : group === 'IF' ? infield.pop() ?? pick(rng, INFIELD) : outfield.pop() ?? pick(rng, OUTFIELD)
+      let cap = clamp(normal(rng, S.capMean, S.capSd), 38, 70)
+      if (cap >= 65) {
+        if (good >= S.maxGoodPotential) cap = uniform(rng, 50, 64)
+        else good++
+      }
+      const current = clamp(normal(rng, S.currentMean[year], S.currentSd), 22, cap - 5)
+      out.push(generatePlayer(rng, { schoolYear: year, role, potential: cap, current, misplaced: false }))
+    }
+  }
+  // Conversion tutorial: one 2nd-year fielder is misplaced with a 2-grade better position.
+  const idx = out.findIndex((p) => p.schoolYear === 2 && p.position !== 'P')
+  for (let tries = 0; tries < 200; tries++) {
+    const p = out[idx]
+    const cand = generatePlayer(rng, {
+      schoolYear: 2, role: p.position as FieldPos, potential: currentPotential(p), current: currentOverall(p), misplaced: true,
+    })
+    if (gradeIndex(potentialGrade(currentPotential(cand))) - gradeIndex(potentialGrade(bestOtherPotential(cand).value)) >= 2) {
+      out[idx] = cand
+      break
+    }
+  }
+  return out
+}
+
+/** Multiply every stat (start, cur, cap) by k, capped at 100. */
+export function scalePlayer(p: Player, k: number): void {
+  const scale = (s: StatValue) => {
+    s.cap = clamp(s.cap * k, 1, 100)
+    s.start = clamp(s.start * k, 1, s.cap)
+    s.cur = clamp(s.cur * k, 1, s.cap)
+  }
+  for (const s of Object.values(p.bat)) scale(s)
+  for (const s of Object.values(p.pitch)) scale(s)
+  p.entry = { ...p.entry, overall: p.entry.overall * k, potential: p.entry.potential * k }
+}
+
+/** Grow a freshly generated player through `months` months so 2nd/3rd-years look like they've trained. */
+function ageUp(p: Player, months: number, grow: (p: Player, m: Month, year: SchoolYear) => void) {
+  const finalYear = p.schoolYear
+  for (let n = 0; n < months; n++) {
+    const year = (Math.floor(n / 12) + 1) as SchoolYear
+    const month = (((n + 2) % 12) + 1) as Month
+    p.schoolYear = year
+    grow(p, month, year)
+  }
+  p.schoolYear = finalYear
+}
+
+/** An AI school's roster: 3 classes of 6–8, aged so older classes have grown. */
+export function aiRoster(rng: Rng, tier: Tier, color: SchoolColor, grow: (p: Player, m: Month, y: SchoolYear) => void): Player[] {
+  const out: Player[] = []
+  for (const year of [1, 2, 3] as const) {
+    const size = int(rng, ...SCHOOL_ROSTER.perYear)
+    for (const role of classRoles(rng, size, SCHOOL_ROSTER.pitchersPerYear)) {
+      const p = makeFreshman(rng, { role, dist: tier === 'elite' ? ELITE_FRESHMAN_POTENTIAL : FRESHMAN_POTENTIAL, color, schoolYear: year })
+      ageUp(p, (year - 1) * 12, grow)
+      p.schoolYear = year
+      out.push(p)
+    }
+  }
+  return out
+}
+
+/** Freshmen for an AI school this year, at its recruiting quality. */
+export function aiFreshmen(rng: Rng, s: School): Player[] {
+  const size = int(rng, ...SCHOOL_ROSTER.perYear)
+  return classRoles(rng, size, SCHOOL_ROSTER.pitchersPerYear).map((role) => {
+    const p = makeFreshman(rng, { role, dist: s.tier === 'elite' ? ELITE_FRESHMAN_POTENTIAL : FRESHMAN_POTENTIAL, color: s.color })
+    scalePlayer(p, s.quality)
+    return p
+  })
+}
+
+/**
+ * All 64 schools. The user's school is one of the 16 weak ones, in a region picked by the seed,
+ * and every other school is made at least USER_START_MARGIN stronger (64th at start).
+ */
+export function createSchools(
+  runSeed: number,
+  userPlayers: Player[],
+  grow: (p: Player, m: Month, y: SchoolYear) => void,
+): School[] {
+  const rng = createRng(deriveSeed(runSeed, 0x5c4))
+  const tiers: Tier[] = []
+  for (const t of ['elite', 'strong', 'mid', 'weak'] as const) for (let i = 0; i < TIER_COUNTS[t]; i++) tiers.push(t)
+  // Deal tiers evenly to regions: shuffle within tier, then round-robin.
+  const byRegion: Tier[][] = REGIONS.map(() => [])
+  let r = int(rng, 0, 3)
+  for (const t of tiers) byRegion[r++ % 4].push(t)
+  const userRegion = int(rng, 0, 3)
+
+  const user: School = {
+    id: 'user', name: USER_SCHOOL_NAME, region: REGIONS[userRegion], tier: 'weak',
+    color: pick(rng, Object.keys(SCHOOL_COLORS) as SchoolColor[]), isUser: true, quality: 1, players: userPlayers,
+  }
+  const userStrength = teamStrength(autoLineup(user.players)).total
+  const schools: School[] = [user]
+  REGIONS.forEach((region, ri) => {
+    const list = byRegion[ri]
+    if (ri === userRegion) list.splice(list.indexOf('weak'), 1) // the user takes one weak slot
+    list.forEach((tier, i) => {
+      const color = pick(rng, Object.keys(SCHOOL_COLORS) as SchoolColor[])
+      const players = aiRoster(rng, tier, color, grow)
+      fillPositions(players, 3)
+      const T = TIER_STRENGTH[tier]
+      let target = normal(rng, T.mean, T.sd)
+      if (tier === 'weak') target = Math.max(target, userStrength + USER_START_MARGIN)
+      const now = teamStrength(autoLineup(players)).total
+      const k = target / now
+      for (const p of players) scalePlayer(p, k)
+      schools.push({
+        id: `s${ri}-${i}`, name: placeholderSchoolName(region, i + 1), region, tier, color, isUser: false, quality: k, players,
+      })
+    })
+  })
+  return schools
+}
+
+// ── Lineups (§2 "추천 타순", §4.7 auto-fill) ────────────────
+
+const FILL_ORDER: readonly FieldPos[] = ['C', 'SS', 'CF', '2B', '3B', 'RF', 'LF', '1B']
+
+/**
+ * Make sure every field position has a player and there are at least 2 pitchers, moving
+ * the best-suited remaining players (with normal adaptation). Used for AI schools every
+ * month and for the user's school when a position empties (§4.7 last rule).
+ */
+export function fillPositions(players: Player[], month: Month): void {
+  const pitchers = players.filter((p) => p.position === 'P')
+  if (pitchers.length < 2) {
+    const cands = players.filter((p) => p.position !== 'P').sort((a, b) => pitcherOverall(b) - pitcherOverall(a))
+    for (const p of cands.slice(0, 2 - pitchers.length)) changePosition(p, 'P', month)
+  }
+  for (const pos of FILL_ORDER) {
+    if (players.some((p) => p.position === pos)) continue
+    const spare = spareFielders(players)
+    const pool = spare.length > 0 ? spare : players.filter((p) => p.position !== 'P' && p.position !== 'C')
+    const best = pool.sort((a, b) => fieldOverall(b, pos, 'cap') - fieldOverall(a, pos, 'cap'))[0]
+    if (best) changePosition(best, pos, month)
+  }
+}
+
+/** Fielders not needed at their position (a second player at the same spot, or DH). */
+function spareFielders(players: Player[]): Player[] {
+  const out: Player[] = []
+  for (const pos of [...FIELD_POSITIONS, 'DH'] as const) {
+    const at = players.filter((p) => p.position === pos).sort((a, b) => currentOverall(b) - currentOverall(a))
+    out.push(...(pos === 'DH' ? at : at.slice(1)))
+  }
+  return out
+}
+
+/**
+ * Best available lineup: the strongest player at each of the 8 positions, the best remaining
+ * hitter at DH, the best pitcher as ace (unless `aceId` is given), and a recommended order (§2).
+ */
+export function autoLineup(players: Player[], aceId?: string): Lineup {
+  const used = new Set<string>()
+  const fielders: Player[] = []
+  for (const pos of FIELD_POSITIONS) {
+    const best = players
+      .filter((p) => p.position === pos && !used.has(p.id))
+      .sort((a, b) => currentOverall(b) - currentOverall(a))[0]
+    if (best) {
+      used.add(best.id)
+      fielders.push(best)
+    }
+  }
+  const dhPool = players.filter((p) => p.position !== 'P' && !used.has(p.id))
+  const dh = dhPool.sort((a, b) => battingValue(b) - battingValue(a))[0]
+  // A DH is a role for this game, not a position change: wrap the player so `position` reads 'DH'.
+  const batters = dh ? [...fielders, asDH(dh)] : fielders
+  const pitchers = players.filter((p) => p.position === 'P').sort((a, b) => pitcherOverall(b) - pitcherOverall(a))
+  const ace = pitchers.find((p) => p.id === aceId) ?? pitchers[0] ?? players[0]
+  return { batters: recommendedOrder(batters), ace, bullpen: pitchers.filter((p) => p !== ace) }
+}
+
+/** A view of `p` that bats as DH; stats are shared with the original object. */
+export function asDH(p: Player): Player {
+  return Object.create(p, { position: { value: 'DH', enumerable: true } }) as Player
+}
+
+/** Recommended order: fast high-contact leadoff, best hitters 3–4–5, then by batting value. */
+export function recommendedOrder(batters: Player[]): Player[] {
+  const byValue = [...batters].sort((a, b) => battingValue(b) - battingValue(a))
+  const top5 = byValue.slice(0, 5)
+  const leadoff = [...top5].sort((a, b) => b.bat.speed.cur + b.bat.contact.cur - (a.bat.speed.cur + a.bat.contact.cur))[0]
+  const rest = byValue.filter((p) => p !== leadoff)
+  // rest[0..2] → 3,4,5; rest[3] → 2; rest[4..] → 6..9
+  const order = [leadoff, rest[3], rest[0], rest[1], rest[2], ...rest.slice(4)].filter(Boolean) as Player[]
+  return order
+}
+
+/** Players starting this month (9 batters + ace + top 2 relievers): growth ×1.0, others ×0.8 (§5). */
+export function startersOf(l: Lineup): Set<string> {
+  const ids = new Set(l.batters.map((p) => p.id))
+  ids.add(l.ace.id)
+  for (const p of l.bullpen.slice(0, 2)) ids.add(p.id)
+  return ids
+}

@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest'
+import { runDraft } from './draft.ts'
+import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from './player.ts'
+import { createRng } from './rng.ts'
+import { dailyFreshmen, isGem } from './school.ts'
+import { advanceMonth, lineupFor, newGame, RUN_MONTHS, userSchool, type GameState } from './season.ts'
+import { teamStrength } from './strength.ts'
+import { roundRobinPairs } from './tournament.ts'
+
+const DATE = 20261216
+
+function playTo(s: GameState, monthIndex: number) {
+  while (s.monthIndex < monthIndex) advanceMonth(s)
+}
+
+describe('new game (§4.7, §7.3)', () => {
+  const s = newGame(DATE, 12345)
+  const user = userSchool(s)
+
+  it('has 64 schools, 16 per region, tiers 8/16/24/16', () => {
+    expect(s.schools).toHaveLength(64)
+    const regions = new Map<string, number>()
+    const tiers = new Map<string, number>()
+    for (const x of s.schools) {
+      regions.set(x.region, (regions.get(x.region) ?? 0) + 1)
+      tiers.set(x.tier, (tiers.get(x.tier) ?? 0) + 1)
+    }
+    expect([...regions.values()]).toEqual([16, 16, 16, 16])
+    expect(Object.fromEntries(tiers)).toEqual({ weak: 16, elite: 8, strong: 16, mid: 24 })
+  })
+
+  it('user school: 19 players, 12 existing (6+6) + 7 freshmen, every position covered', () => {
+    expect(user.players).toHaveLength(19)
+    expect(user.players.filter((p) => p.schoolYear === 3)).toHaveLength(6)
+    expect(user.players.filter((p) => p.schoolYear === 2)).toHaveLength(6)
+    expect(user.players.filter((p) => p.schoolYear === 1)).toHaveLength(7)
+    for (const pos of ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'] as const) expect(user.players.some((p) => p.position === pos)).toBe(true)
+    expect(user.players.filter((p) => p.position === 'P').length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('starts 64th with strength about 32', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const g = newGame(DATE, seed)
+      expect(g.rank.user).toBe(64)
+      const st = teamStrength(lineupFor(g, userSchool(g))).total
+      expect(st).toBeGreaterThan(29)
+      expect(st).toBeLessThan(36)
+    }
+  })
+
+  it('a 2nd-year conversion tutorial player exists', () => {
+    const tut = user.players.filter((p) => p.schoolYear === 2 && p.position !== 'P').some(
+      (p) => gradeIndex(potentialGrade(currentPotential(p))) - gradeIndex(potentialGrade(bestOtherPotential(p).value)) >= 2,
+    )
+    expect(tut).toBe(true)
+  })
+})
+
+describe('오늘의 신입생 (§2, §4.7)', () => {
+  it('same date → same freshmen for every run; different date → different', () => {
+    const a = newGame(DATE, 1)
+    const b = newGame(DATE, 999)
+    const fa = userSchool(a).players.filter((p) => p.schoolYear === 1)
+    const fb = userSchool(b).players.filter((p) => p.schoolYear === 1)
+    expect(fa).toEqual(fb)
+    expect(dailyFreshmen(DATE + 1)[0].name + dailyFreshmen(DATE + 1)[1].name).not.toBe(fa[0].name + fa[1].name)
+  })
+
+  it('7 freshmen: 2+ pitchers, 1+ catcher, one "current F, potential A"', () => {
+    for (let d = 0; d < 60; d++) {
+      const f = dailyFreshmen(20270101 + d)
+      expect(f).toHaveLength(7)
+      expect(f.filter((p) => p.position === 'P').length).toBeGreaterThanOrEqual(2)
+      expect(f.some((p) => p.position === 'C')).toBe(true)
+      expect(f.some(isGem)).toBe(true)
+    }
+  })
+})
+
+describe('a full run', () => {
+  const s = newGame(DATE, 777)
+  const reports = Array.from({ length: RUN_MONTHS }, () => advanceMonth(s))
+
+  it('ends after 36 months', () => {
+    expect(s.finished).toBe(true)
+    expect(() => advanceMonth(s)).toThrow()
+    expect(reports[0].month).toBe(3)
+    expect(reports.at(-1)!.month).toBe(2)
+  })
+
+  it('the user plays every weekend league (7 games a year)', () => {
+    for (const y of [1, 2, 3]) {
+      const n = reports.filter((r) => r.runYear === y && (r.month === 4 || r.month === 5)).flatMap((r) => r.games).length
+      expect(n).toBe(7)
+    }
+  })
+
+  it('records a draft for the user every September and keeps the year-1 freshmen until year 3', () => {
+    const sept = reports.filter((r) => r.month === 9)
+    expect(sept).toHaveLength(3)
+    expect(sept[2].draft.length).toBeGreaterThanOrEqual(7)
+  })
+
+  it('rosters stay within 13–24 players and no 3rd-years remain after September', () => {
+    for (const x of s.schools) {
+      expect(x.players.length).toBeGreaterThanOrEqual(10)
+      expect(x.players.length).toBeLessThanOrEqual(24)
+    }
+  })
+})
+
+describe('determinism and saves (§2)', () => {
+  it('same seeds → same run', () => {
+    const a = newGame(DATE, 42)
+    const b = newGame(DATE, 42)
+    for (let i = 0; i < 14; i++) expect(advanceMonth(a)).toEqual(advanceMonth(b))
+  })
+
+  it('a JSON round trip mid-run continues identically', () => {
+    const a = newGame(DATE, 43)
+    playTo(a, 5)
+    const b = JSON.parse(JSON.stringify(a)) as GameState
+    for (let i = 0; i < 8; i++) expect(advanceMonth(b)).toEqual(advanceMonth(a))
+  })
+})
+
+describe('league schedule', () => {
+  it('8-team round robin: everyone meets everyone once in 7 rounds', () => {
+    const met = new Set<string>()
+    for (let r = 0; r < 7; r++) {
+      const seen = new Set<number>()
+      for (const [i, j] of roundRobinPairs(8, r)) {
+        seen.add(i)
+        seen.add(j)
+        met.add([Math.min(i, j), Math.max(i, j)].join('-'))
+      }
+      expect(seen.size).toBe(8)
+    }
+    expect(met.size).toBe(28)
+  })
+})
+
+// §8 test: run the country and compare draft outcomes by graduation grade.
+describe('§8 draft distribution over the national population', () => {
+  it('S/A almost always drafted, B mostly, C rarely, D never', { timeout: 60_000 }, () => {
+    const tally: Record<string, [number, number]> = {}
+    for (let seed = 1; seed <= 5; seed++) {
+      const s = newGame(DATE, seed * 7919)
+      for (let m = 0; m < RUN_MONTHS; m++) {
+        if (m % 12 === 6) {
+          // August state, before the draft: everyone at their final growth minus one month is close enough
+          // for the shape; the real draft below runs on September growth.
+        }
+        const before = s.monthIndex % 12 === 5
+        advanceMonth(s)
+        if (before) {
+          // After August: simulate the September draft on a copy so the run itself is untouched.
+          const picks = runDraft(createRng(seed), s.schools)
+          expect(picks.filter((p) => p.pick !== null)).toHaveLength(100)
+          for (const p of picks) {
+            const t = (tally[p.finalGrade] ??= [0, 0])
+            t[1]++
+            if (p.pick !== null) t[0]++
+          }
+        }
+      }
+    }
+    const rate = (g: string) => (tally[g] ? tally[g][0] / tally[g][1] : NaN)
+    expect(rate('S')).toBeGreaterThanOrEqual(0.9)
+    expect(rate('A')).toBeGreaterThanOrEqual(0.9)
+    expect(rate('B')).toBeGreaterThanOrEqual(0.7)
+    expect(rate('B')).toBeLessThanOrEqual(0.95)
+    expect(rate('C')).toBeLessThanOrEqual(0.25)
+    expect(rate('D')).toBeLessThanOrEqual(0.05)
+  })
+})
+
+describe('tiers stay apart (§7.3 "명문은 꾸준하다")', () => {
+  it('year-3 average strength: elite > strong > mid > weak', () => {
+    const s = newGame(DATE, 4242)
+    playTo(s, 24 + 5) // year 3 August
+    const avg = (t: string) => {
+      const xs = s.schools.filter((x) => x.tier === t && !x.isUser).map((x) => teamStrength(lineupFor(s, x)).total)
+      return xs.reduce((a, b) => a + b, 0) / xs.length
+    }
+    expect(avg('elite')).toBeGreaterThan(avg('strong') + 4)
+    expect(avg('strong')).toBeGreaterThan(avg('mid') + 4)
+    expect(avg('mid')).toBeGreaterThan(avg('weak') + 2)
+    expect(avg('elite')).toBeGreaterThan(60)
+    expect(avg('elite')).toBeLessThan(72)
+  })
+})

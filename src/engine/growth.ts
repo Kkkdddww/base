@@ -12,7 +12,7 @@ export interface GrowthContext {
   month: Month
   /** In the starting lineup / rotation this month. */
   starter: boolean
-  /** Training focus (§5): chosen stats ×1.5, the rest ×0.75. Empty/undefined = all ×1.0. */
+  /** Training focus override (§5). Defaults to the player's own `focus`. Empty = all ×1.0. */
   focus?: readonly Stat[]
   /** Spent the season as cleanup hitter (§6.4). Not used in v0.1. */
   cleanup?: boolean
@@ -58,7 +58,7 @@ export function applyMonthlyGrowth(p: Player, ctx: GrowthContext): Partial<Recor
   const grow = <K extends Stat>(keys: readonly K[], values: Record<K, StatValue>) => {
     for (const k of keys) {
       const s = values[k]
-      const next = grownValue(s, r, base * focusModifier(k, ctx.focus))
+      const next = grownValue(s, r, base * focusModifier(k, ctx.focus ?? p.focus))
       gains[k] = next - s.cur
       s.cur = next
     }
@@ -66,6 +66,11 @@ export function applyMonthlyGrowth(p: Player, ctx: GrowthContext): Partial<Recor
   if (sets.bat) grow<BatStat>(BAT_STATS, p.bat)
   if (sets.pitch) grow<PitchStat>(PITCH_STATS, p.pitch)
   tickAdaptation(p)
+  const c = p.career
+  if (ctx.starter) c.monthsStarter++
+  else c.monthsBench++
+  c.monthlyGain.push(Object.values(gains).reduce((a, b) => a + (b ?? 0), 0))
+  if (c.monthlyGain.length > 12) c.monthlyGain.shift()
   return gains
 }
 
