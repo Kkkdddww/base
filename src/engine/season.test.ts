@@ -6,7 +6,6 @@ import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from
 import { createRng } from './rng.ts'
 import { dailyCandidates, isGem, laterCandidates, pickByCurrent, pickByPotential, reputationFromRank } from './school.ts'
 import { currentOverall } from './player.ts'
-import { recommendedFocus } from './growth.ts'
 import {
   acceptTransfer, advanceMonth, chooseFreshmen, currentMonth, isEligible, lineupFor, newGame as rawNewGame, RUN_MONTHS, transferOffers,
   userSchool, type GameState,
