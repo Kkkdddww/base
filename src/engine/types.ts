@@ -122,6 +122,8 @@ export interface Lineup {
   bullpen: Player[]
   /** Pitches the 9th and later with a small lead. Missing = no closer (validated §6 behavior). */
   closer?: Player
+  /** 필승조: relievers (also in `bullpen`) kept for close late innings, one inning each. Missing/empty = validated §6 bullpen. */
+  setup?: Player[]
   /** Bench hitter sent up for a weak bat at the first close-and-late at-bat. */
   pinchHitter?: Player
   /** The ace's tournament fatigue 0–1 going into this game. */

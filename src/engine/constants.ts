@@ -328,6 +328,12 @@ export const ROLES = {
   saveLead: 3,
   /** A pinch hitter replaces one of the bottom-N hitters at the first close-and-late at-bat. */
   pinchBottom: 3,
+  /** 필승조: from this inning on, when the lead is within [setupMinLead, setupMaxLead], up to setupInnings each. */
+  setupFromInning: 7,
+  setupInnings: 2,
+  setupMinLead: -2,
+  setupMaxLead: 3,
+  setupSize: 2,
 } as const
 
 /** Observation economy (observation.ts). */

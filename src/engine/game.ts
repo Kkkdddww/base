@@ -119,6 +119,10 @@ interface TeamState {
   /** 번트 작전: who bunts (the weakest bats); empty without the tactic. */
   bunters: Set<string>
   running: boolean
+  /** 필승조 mode only: the reliever now pitching (pitcherIdx 1), his innings so far, and who has pitched. */
+  relief: Player | null
+  reliefInnings: number
+  usedRelief: Set<string>
 }
 
 function teamState(l: Lineup): TeamState {
@@ -148,12 +152,16 @@ function teamState(l: Lineup): TeamState {
     pinchTargets: new Set(bottom.map((p) => p.id)),
     bunters: new Set(t?.offense === 'smallBall' ? byBat.slice(0, TACTICS.bunt.bottomBats).map((p) => p.id) : []),
     running: t?.offense === 'running',
+    relief: null,
+    reliefInnings: 0,
+    usedRelief: new Set(),
     outfielders: (['LF', 'CF', 'RF'] as const).map(byPos).filter((p): p is Player => p !== null),
   }
 }
 
 const pitcherAt = (t: TeamState): Player =>
   t.pitcherIdx === -1 ? t.lineup.closer! :
+  t.relief && t.pitcherIdx === 1 ? t.relief :
   t.pitcherIdx === 0 ? t.lineup.ace : t.lineup.bullpen[Math.min(t.pitcherIdx - 1, t.lineup.bullpen.length - 1)] ?? t.lineup.ace
 
 /**
@@ -163,6 +171,7 @@ const pitcherAt = (t: TeamState): Player =>
  */
 function choosePitcher(t: TeamState, inning: number, runsAllowed: number, lead: number): boolean {
   if (t.pitcherIdx === -1) return false
+  if (t.lineup.setup?.length) return chooseWithSetup(t, inning, runsAllowed, lead)
   const leading = lead > 0
   const save = t.lineup.closer && inning >= 9 && lead >= 1 && lead <= ROLES.saveLead
   if (t.pitcherIdx === 0) {
@@ -183,6 +192,55 @@ function choosePitcher(t: TeamState, inning: number, runsAllowed: number, lead: 
   if (t.lineup.bullpen.length === 0) return false
   const relieverInning = inning - Math.floor(t.starterLimit) - 1 // 0-based
   t.pitcherIdx = 1 + Math.min(Math.floor(relieverInning / 2), t.lineup.bullpen.length - 1)
+  return false
+}
+
+/**
+ * 필승조 mode: the starter and closer as above; in the 7th and later, a close game (lead −1…+3)
+ * goes to the 필승조 (2 innings each); otherwise the other relievers, 2 innings each. Every arm
+ * pitches once per game; when all have pitched, the last one stays in.
+ */
+function chooseWithSetup(t: TeamState, inning: number, runsAllowed: number, lead: number): boolean {
+  const save = t.lineup.closer && inning >= 9 && lead >= 1 && lead <= ROLES.saveLead
+  if (t.pitcherIdx === 0) {
+    const limit = Math.floor(t.starterLimit)
+    const finishing = inning === 9 && limit >= STARTER_INNINGS.max && lead > 0 && runsAllowed <= COMPLETE_GAME_MAX_RUNS
+    if (inning <= limit || finishing) return false
+  }
+  if (save) {
+    t.pitcherIdx = -1
+    return true
+  }
+  const setup = t.lineup.setup!
+  const setupIds = new Set(setup.map((p) => p.id))
+  const close = inning >= ROLES.setupFromInning && lead >= ROLES.setupMinLead && lead <= ROLES.setupMaxLead
+  const now = t.pitcherIdx === 1 ? t.relief : null
+  const fresh = now && t.reliefInnings < ROLES.setupInnings
+  const bring = (p: Player) => {
+    t.pitcherIdx = 1
+    t.relief = p
+    t.reliefInnings = 1
+    t.usedRelief.add(p.id)
+  }
+  const nextSetup = setup.find((p) => !t.usedRelief.has(p.id))
+  const others = t.lineup.bullpen.filter((p) => !setupIds.has(p.id))
+  const nextOther = others.find((p) => !t.usedRelief.has(p.id))
+  if (close) {
+    // Close and late: a 필승조 arm keeps going for his innings, else the next one comes in.
+    if (fresh && setupIds.has(now.id)) t.reliefInnings++
+    else if (nextSetup) bring(nextSetup)
+    else if (fresh) t.reliefInnings++
+    else if (nextOther) bring(nextOther)
+    else if (now) t.reliefInnings++
+    return false
+  }
+  // Otherwise the other relievers, two innings each; 필승조 only when nobody else is left.
+  if (fresh && !setupIds.has(now.id)) t.reliefInnings++
+  else if (nextOther) bring(nextOther)
+  else if (fresh) t.reliefInnings++
+  else if (nextSetup) bring(nextSetup)
+  else if (now) t.reliefInnings++
+  else if (t.lineup.bullpen.length > 0) bring(t.lineup.bullpen.at(-1)!)
   return false
 }
 

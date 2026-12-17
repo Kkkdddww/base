@@ -92,6 +92,10 @@ export interface GameState {
   pinchHitterId: string | null
   /** User's batting order by player id. null = recommended order. */
   battingOrder: string[] | null
+  /** User's designated hitter. null = best remaining hitter. */
+  dhId: string | null
+  /** User's 필승조 (up to ROLES.setupSize relievers, in order). Empty = validated bullpen. */
+  setupIds: string[]
   /** Game policies (고도화 6단계). */
   tactics: Tactics
   /** 에이스 아끼기: the next-best pitcher starts knockout rounds before the semifinal. */
@@ -285,6 +289,8 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     closerId: null,
     pinchHitterId: null,
     battingOrder: null,
+    dhId: null,
+    setupIds: [],
     tactics: { offense: 'swing', pitching: 'normal' },
     saveAce: false,
     league: null,
@@ -319,10 +325,12 @@ export function lineupFor(state: GameState, s: School): Lineup {
   }
   const eligible = s.players.filter((p) => isEligible(state, p))
   const l = assignRoles(
-    autoLineup(eligible, state.aceId ?? undefined, state.pinnedStarters), eligible,
+    autoLineup(eligible, state.aceId ?? undefined, state.pinnedStarters, state.dhId), eligible,
     (p) => knownTalents(state.discovery, p), state.closerId, state.pinchHitterId,
   )
   l.tactics = state.tactics
+  const setup = state.setupIds.map((id) => l.bullpen.find((p) => p.id === id)).filter((p): p is Player => !!p)
+  if (setup.length) l.setup = setup
   if (state.battingOrder) {
     const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
     if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
@@ -562,6 +570,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     state.pinnedStarters = state.pinnedStarters.filter((id) => user.players.some((p) => p.id === id))
     if (state.closerId && !user.players.some((p) => p.id === state.closerId)) state.closerId = null
     if (state.pinchHitterId && !user.players.some((p) => p.id === state.pinchHitterId)) state.pinchHitterId = null
+    if (state.dhId && !user.players.some((p) => p.id === state.dhId)) state.dhId = null
+    state.setupIds = state.setupIds.filter((id) => user.players.some((p) => p.id === id))
     state.battingOrder = null
   }
   if (month === 11) {

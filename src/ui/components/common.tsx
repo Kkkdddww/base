@@ -1,7 +1,7 @@
 // Small shared pieces: top bar, grade badges, stat bars, sheets, player rows.
 
 import { PERSONALITIES } from '../../engine/personality.ts'
-import type { ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode } from 'react'
 import { POSITION_LABEL } from '../../engine/constants.ts'
 import type { Grade, Player } from '../../engine/types.ts'
 import { gradeNow, gradePot } from '../format.ts'
@@ -64,9 +64,14 @@ export function Chip({ tone = 'primary', children }: { tone?: 'primary' | 'warn'
   return <span className={`chip chip--${tone}`}>{children}</span>
 }
 
-export function PlayerRow({ p, onClick, right, sub }: { p: Player; onClick?: () => void; right?: ReactNode; sub?: ReactNode }) {
+export function PlayerRow({ p, onClick, right, sub, attrs, className = '' }: {
+  p: Player; onClick?: () => void; right?: ReactNode; sub?: ReactNode
+  /** Extra attributes, e.g. drag handles (`data-drag-id`, `onPointerDown`). */
+  attrs?: HTMLAttributes<HTMLButtonElement> & Record<`data-${string}`, string>
+  className?: string
+}) {
   return (
-    <button type="button" className="row" onClick={onClick}>
+    <button type="button" className={`row ${className}`} onClick={onClick} {...attrs}>
       <span className="row__main">
         <span className="row__name">{p.name}</span>
         <span className="row__sub">

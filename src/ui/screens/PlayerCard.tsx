@@ -1,6 +1,7 @@
 // 선수 카드 (§10-5): current vs ceiling, ceiling by position, stat bars, growth graph and scenes
 // (the §9 clues), training direction, starter/ace, position change with its adaptation months.
 
+import { setPitcherRole, staffRoles, type PitcherRole } from '../../engine/lineupEdit.ts'
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
 import { POSITION_LABEL, STAT_LABEL, TRANSFER } from '../../engine/constants.ts'
@@ -18,6 +19,8 @@ import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer, isOwn } from '../players.ts'
 import { TalentCard } from './TalentCard.tsx'
+
+const ROLE_CHOICES: [PitcherRole, string][] = [['ace', '선발'], ['setup', '필승조'], ['closer', '마무리'], ['pen', '계투']]
 
 export function PlayerCard({ id }: { id: string }) {
   const g = useRun()
@@ -71,8 +74,8 @@ export function PlayerCard({ id }: { id: string }) {
   }
 
   const pinned = s.pinnedStarters.includes(p.id)
-  const ace = s.aceId === p.id
-  const closer = s.closerId === p.id
+  const staff = pitcher && own ? staffRoles(s) : null
+  const role: PitcherRole | null = !staff ? null : staff.ace.id === p.id ? 'ace' : staff.closer?.id === p.id ? 'closer' : staff.setup.some((x) => x.id === p.id) ? 'setup' : 'pen'
   const pinch = s.pinchHitterId === p.id
 
   return (
@@ -86,7 +89,7 @@ export function PlayerCard({ id }: { id: string }) {
         {p.transfer && !isEligible(s, p) && <Chip tone="danger">출전 정지 {p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월</Chip>}
         {own && monthsLeft(p, month) > 0 && <Chip tone={isLastSummer(month) ? 'warn' : 'plain'}>{isLastSummer(month) ? '마지막 여름 · ' : ''}드래프트까지 {monthsLeft(p, month)}개월</Chip>}
         {pinned && <Chip>주전 고정</Chip>}
-        {ace && <Chip>에이스</Chip>}
+        {role && role !== 'pen' && <Chip>{ROLE_CHOICES.find(([r]) => r === role)![1]}</Chip>}
       </div>
 
       <section className="big-grades">
@@ -163,15 +166,13 @@ export function PlayerCard({ id }: { id: string }) {
         <section className="card stack">
           <h2 className="h2">기용</h2>
           {pitcher ? (
-            <div className="toggle-chips">
-              <button type="button" className={`btn-small ${ace ? 'btn-small--on' : ''}`} aria-pressed={ace}
-                onClick={() => g.act((st) => { st.aceId = ace ? null : p.id; if (st.closerId === p.id) st.closerId = null }, 'ace')}>
-                {ace ? '에이스 지정됨 · 해제' : '에이스로 지정'}
-              </button>
-              <button type="button" className={`btn-small ${closer ? 'btn-small--on' : ''}`} aria-pressed={closer} disabled={ace}
-                onClick={() => g.act((st) => { st.closerId = closer ? null : p.id }, 'closer')}>
-                {closer ? '마무리 지정됨 · 해제' : '마무리로 지정'}
-              </button>
+            <div className="toggle-chips" role="group" aria-label="투수 역할">
+              {ROLE_CHOICES.map(([r, label]) => (
+                <button key={r} type="button" className={`btn-small ${role === r ? 'btn-small--on' : ''}`} aria-pressed={role === r}
+                  onClick={() => g.act((st) => { setPitcherRole(st, p.id, r) }, r === 'pen' ? 'setup' : r === 'ace' ? 'ace' : r)}>
+                  {label}
+                </button>
+              ))}
             </div>
           ) : (
             <div className="toggle-chips">
@@ -187,7 +188,7 @@ export function PlayerCard({ id }: { id: string }) {
           )}
           <p className="p faint">
             {pitcher
-              ? '마무리는 9회 이후 1~3점 차로 앞설 때 나온다. 지정하지 않으면 강심장으로 밝혀진 투수가 맡는다.'
+              ? '필승조는 7회부터 접전에 두 이닝씩, 마무리는 9회 이후 1~3점 차로 앞설 때 나온다. 선수단 탭 마운드 칸에서 끌어다 놓아도 된다.'
               : '대타는 벤치에 있을 때만, 공식전 7회 이후 접전에서 약한 타자 대신 한 번 나간다. 지정하지 않으면 클러치로 밝혀진 벤치 선수가 맡는다.'}
             {' '}벤치에 앉은 달은 성장이 0.8배다.
           </p>

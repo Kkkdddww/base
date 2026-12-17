@@ -286,8 +286,11 @@ function spareFielders(players: Player[]): Player[] {
  * Best available lineup: the strongest player at each of the 8 positions, the best remaining
  * hitter at DH, the best pitcher as ace (unless `aceId` is given), and a recommended order (§2).
  */
-export function autoLineup(players: Player[], aceId?: string, pinned: readonly string[] = []): Lineup {
+export function autoLineup(players: Player[], aceId?: string, pinned: readonly string[] = [], dhId?: string | null): Lineup {
   const used = new Set<string>()
+  // The user's DH sits out the field, unless nobody else can play his position.
+  const dhPick = players.find((p) => p.id === dhId && p.position !== 'P')
+  if (dhPick && players.some((p) => p !== dhPick && p.position === dhPick.position)) used.add(dhPick.id)
   const fielders: Player[] = []
   const isPinned = (p: Player) => pinned.includes(p.id)
   for (const pos of FIELD_POSITIONS) {
@@ -301,7 +304,7 @@ export function autoLineup(players: Player[], aceId?: string, pinned: readonly s
     }
   }
   const dhPool = players.filter((p) => p.position !== 'P' && !used.has(p.id))
-  const dh = dhPool.sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)) || battingValue(b) - battingValue(a))[0]
+  const dh = dhPick && !fielders.includes(dhPick) ? dhPick : dhPool.sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)) || battingValue(b) - battingValue(a))[0]
   // A DH is a role for this game, not a position change: wrap the player so `position` reads 'DH'.
   const batters = dh ? [...fielders, asDH(dh)] : fielders
   const pitchers = players.filter((p) => p.position === 'P').sort((a, b) => pitcherOverall(b) - pitcherOverall(a))
@@ -329,7 +332,7 @@ export function recommendedOrder(batters: Player[]): Player[] {
 export function startersOf(l: Lineup): Set<string> {
   const ids = new Set(l.batters.map((p) => p.id))
   ids.add(l.ace.id)
-  for (const p of l.bullpen.slice(0, 2)) ids.add(p.id)
+  for (const p of l.setup?.length ? l.setup : l.bullpen.slice(0, 2)) ids.add(p.id)
   return ids
 }
 
@@ -377,7 +380,7 @@ export function recordBattery(l: Lineup): void {
   const c = l.batters.find((p) => p.position === 'C')
   if (!c) return
   const b = (c.battery ??= {})
-  for (const p of [l.ace, l.closer, ...l.bullpen.slice(0, 2)]) if (p) b[p.id] = (b[p.id] ?? 0) + 1
+  for (const p of [l.ace, l.closer, ...(l.setup?.length ? l.setup : l.bullpen.slice(0, 2))]) if (p) b[p.id] = (b[p.id] ?? 0) + 1
   const ids = Object.keys(b)
   if (ids.length > 12) for (const id of ids.sort((x, y) => b[x] - b[y]).slice(0, ids.length - 12)) delete b[id]
 }
