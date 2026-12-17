@@ -1,12 +1,12 @@
 // Plate-appearance game simulation and highlights (CLAUDE.md §6.2, §6.3).
 
 import {
-  ASSIST, CLUTCH, COMPLETE_GAME_MAX_RUNS, ERROR, MAX_INNINGS, PA, STARTER_INNINGS, STEAL,
+  ASSIST, CLUTCH, COMPLETE_GAME_MAX_RUNS, ERROR, FATIGUE, MAX_INNINGS, PA, ROLES, STARTER_INNINGS, STEAL,
 } from './constants.ts'
 import { clamp, mentalTier } from './player.ts'
 import type { Rng } from './rng.ts'
-import { defenseValue } from './strength.ts'
-import { catcherLeadBonus, clutchFactor, eyeBonus, pitchTalentBonus, rangeBonus, starterInningsBonus } from './talent.ts'
+import { battingValue, defenseValue } from './strength.ts'
+import { catcherLeadBonus, clutchFactor, eyeBonus, eyeTire, fireballK, rangeBonus, releaseHitShift } from './talent.ts'
 import type { FieldPos, Lineup, Player } from './types.ts'
 
 export type Side = 'home' | 'away'
@@ -24,6 +24,8 @@ export type GameEvent =
   | { kind: 'stolenBase'; inning: number; half: Side; runner: string }
   | { kind: 'assist'; inning: number; half: Side; fielder: string; runner: string }
   | { kind: 'error'; inning: number; half: Side; fielder: string; runs: number }
+  | { kind: 'pinchHit'; inning: number; half: Side; batter: string; replaced: string }
+  | { kind: 'closer'; inning: number; half: Side; pitcher: string }
 
 /** Runs by side. `away` bats first (top), `home` second (bottom). */
 export interface Score { away: number; home: number }
@@ -54,7 +56,8 @@ export function starterInnings(stamina: number): number {
 
 /** `eye` = 정교한 선구안 walk/strikeout shift (0 without the talent). */
 interface Bat { contact: number; power: number; speed: number; eye?: number }
-interface Pit { velo: number; control: number; breaking: number }
+/** `kShift` / `hitShift` = talent effects on strikeout and in-play hit chance (0 without talents). */
+interface Pit { velo: number; control: number; breaking: number; kShift?: number; hitShift?: number }
 
 function mentalFactor(p: Player): number {
   const t = mentalTier(p.mental)
@@ -64,13 +67,14 @@ function mentalFactor(p: Player): number {
 function batOf(p: Player, k: number): Bat {
   return { contact: p.bat.contact.cur * k, power: p.bat.power.cur * k, speed: p.bat.speed.cur * k, eye: eyeBonus(p) }
 }
-/** Pitching as it plays: hidden talents and the catcher's lead added before the clutch factor. */
-function pitOf(p: Player, k: number, lead: number): Pit {
-  const t = pitchTalentBonus(p)
+/** Pitching as it plays: the catcher's lead added before the clutch/fatigue factor; talent shifts. */
+function pitOf(p: Player, k: number, lead: number, faced: number): Pit {
   return {
-    velo: (p.pitch.velo.cur + t.velo) * k,
+    velo: p.pitch.velo.cur * k,
     control: (p.pitch.control.cur + lead) * k,
-    breaking: (p.pitch.breaking.cur + t.breaking + lead) * k,
+    breaking: (p.pitch.breaking.cur + lead) * k,
+    kShift: fireballK(p),
+    hitShift: releaseHitShift(p, faced),
   }
 }
 
@@ -78,11 +82,11 @@ function pitOf(p: Player, k: number, lead: number): Pit {
 export function plateAppearance(rng: Rng, b: Bat, p: Pit, dfn: number): PaResult {
   const eye = b.eye ?? 0
   const walk = PA.walkBase + (50 - p.control) * PA.walkControl + eye
-  const k = Math.max(PA.kMin, PA.kBase + (p.velo - b.contact) * PA.kDiff - eye)
+  const k = Math.max(PA.kMin, PA.kBase + (p.velo - b.contact) * PA.kDiff - eye + (p.kShift ?? 0))
   const x = rng.next()
   if (x < walk) return 'BB'
   if (x < walk + k) return 'K'
-  const hit = PA.hitBase + (b.contact - p.breaking) * PA.hitDiff - (dfn - 50) * PA.hitDefense
+  const hit = PA.hitBase + (b.contact - p.breaking) * PA.hitDiff - (dfn - 50) * PA.hitDefense + (p.hitShift ?? 0)
   if (rng.next() >= hit) {
     const err = clamp(ERROR.base + (50 - dfn) * ERROR.perDefense, ERROR.min, ERROR.max)
     return rng.next() < err ? 'E' : 'OUT'
@@ -95,48 +99,78 @@ export function plateAppearance(rng: Rng, b: Bat, p: Pit, dfn: number): PaResult
 
 interface TeamState {
   lineup: Lineup
+  /** Batting order for this game (a pinch hitter replaces a slot; the shared lineup is not touched). */
+  order: Player[]
   next: number // batting order index
-  pitcherIdx: number // 0 = ace, then bullpen[0..]
+  pitcherIdx: number // 0 = ace, then bullpen[0..]; -1 = closer
   starterLimit: number
   defense: number
   catcher: Player | null
   outfielders: Player[]
-  /** 뛰어난 포수 리드 bonus for this team's pitchers. */
-  lead: number
+  /** Ace stat factor from tournament fatigue. */
+  aceFactor: number
+  /** Batters faced per pitcher this game (독특한 릴리스). */
+  faced: Record<string, number>
+  /** Pinch hitter still on the bench, and who he may replace. */
+  pinch: Player | null
+  pinchTargets: Set<string>
 }
 
 function teamState(l: Lineup): TeamState {
   const byPos = (pos: FieldPos) => l.batters.find((p) => p.position === pos) ?? null
   const catcher = byPos('C')
   const fielders = l.batters.filter((p) => p.position !== 'DH' && p.position !== 'P')
+  const fatigue = l.aceFatigue ?? 0
+  const limit = starterInnings(l.ace.pitch.stamina.cur)
+  const bottom = [...l.batters].sort((a, b) => battingValue(a) - battingValue(b)).slice(0, ROLES.pinchBottom)
   return {
     lineup: l,
+    order: [...l.batters],
     next: 0,
     pitcherIdx: 0,
-    // 고무팔 can take a starter one inning past the stamina cap.
-    starterLimit: Math.min(STARTER_INNINGS.max + 1, starterInnings(l.ace.pitch.stamina.cur) + starterInningsBonus(l.ace)),
+    starterLimit: fatigue > 0 ? Math.max(FATIGUE.minInnings, limit - fatigue * FATIGUE.inningsLost) : limit,
     defense: defenseValue(l.batters) + rangeBonus(fielders),
     catcher,
-    lead: catcherLeadBonus(catcher),
+    aceFactor: 1 - FATIGUE.statLoss * fatigue,
+    faced: {},
+    pinch: l.pinchHitter ?? null,
+    pinchTargets: new Set(bottom.map((p) => p.id)),
     outfielders: (['LF', 'CF', 'RF'] as const).map(byPos).filter((p): p is Player => p !== null),
   }
 }
 
 const pitcherAt = (t: TeamState): Player =>
+  t.pitcherIdx === -1 ? t.lineup.closer! :
   t.pitcherIdx === 0 ? t.lineup.ace : t.lineup.bullpen[Math.min(t.pitcherIdx - 1, t.lineup.bullpen.length - 1)] ?? t.lineup.ace
 
-/** Bullpen: after the starter, each reliever pitches 2 innings. */
-function choosePitcher(t: TeamState, inning: number, runsAllowed: number, leading: boolean) {
+/**
+ * Bullpen: after the starter, each reliever pitches 2 innings. A closer, if named, takes the 9th
+ * and later with a lead of 1–3 (unless the starter is finishing a complete game). Returns true
+ * when the closer just came in.
+ */
+function choosePitcher(t: TeamState, inning: number, runsAllowed: number, lead: number): boolean {
+  if (t.pitcherIdx === -1) return false
+  const leading = lead > 0
+  const save = t.lineup.closer && inning >= 9 && lead >= 1 && lead <= ROLES.saveLead
   if (t.pitcherIdx === 0) {
     const limit = Math.floor(t.starterLimit)
     const finishing = inning === 9 && limit >= STARTER_INNINGS.max && leading && runsAllowed <= COMPLETE_GAME_MAX_RUNS
-    if (inning <= limit || finishing) return
+    if (inning <= limit || finishing) return false
+    if (save) {
+      t.pitcherIdx = -1
+      return true
+    }
     t.pitcherIdx = 1
-    return
+    return false
   }
-  if (t.lineup.bullpen.length === 0) return
+  if (save) {
+    t.pitcherIdx = -1
+    return true
+  }
+  if (t.lineup.bullpen.length === 0) return false
   const relieverInning = inning - Math.floor(t.starterLimit) - 1 // 0-based
   t.pitcherIdx = 1 + Math.min(Math.floor(relieverInning / 2), t.lineup.bullpen.length - 1)
+  return false
 }
 
 export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOptions): GameResult {
@@ -158,19 +192,33 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
       const bat = teams[half]
       const fieldSide = other(half)
       const fld = teams[fieldSide]
-      choosePitcher(fld, inning, score[half], score[fieldSide] > score[half])
+      if (choosePitcher(fld, inning, score[half], score[fieldSide] - score[half])) {
+        events.push({ kind: 'closer', inning, half, pitcher: fld.lineup.closer!.id })
+      }
       const pitcher = pitcherAt(fld)
       if (pitchersUsed[fieldSide].at(-1) !== pitcher.id) pitchersUsed[fieldSide].push(pitcher.id)
 
       let outs = 0
       const bases: (Player | null)[] = [null, null, null]
       while (outs < 3) {
-        const batter = bat.lineup.batters[bat.next % bat.lineup.batters.length]
+        const clutch = opts.official && inning >= CLUTCH.fromInning && Math.abs(score.home - score.away) <= CLUTCH.maxRunDiff
+        const slot = bat.next % bat.order.length
+        // Pinch hitter: first close-and-late at-bat of one of the weakest bats (official games only).
+        if (clutch && bat.pinch && bat.pinchTargets.has(bat.order[slot].id)) {
+          events.push({ kind: 'pinchHit', inning, half, batter: bat.pinch.id, replaced: bat.order[slot].id })
+          bat.order[slot] = bat.pinch
+          bat.pinch = null
+        }
+        const batter = bat.order[slot]
         bat.next++
 
-        const clutch = opts.official && inning >= CLUTCH.fromInning && Math.abs(score.home - score.away) <= CLUTCH.maxRunDiff
+        const faced = fld.faced[pitcher.id] ?? 0
+        fld.faced[pitcher.id] = faced + 1
+        const pk = (clutch ? clutchFactor(pitcher, mentalFactor(pitcher), false) : 1) * (pitcher === fld.lineup.ace ? fld.aceFactor : 1)
         const b = batOf(batter, clutch ? clutchFactor(batter, mentalFactor(batter), true) : 1)
-        const p = pitOf(pitcher, clutch ? clutchFactor(pitcher, mentalFactor(pitcher), false) : 1, fld.lead)
+        const p = pitOf(pitcher, pk, catcherLeadBonus(fld.catcher, pitcher), faced)
+        // 선구안 wears the starter down.
+        if (fld.pitcherIdx === 0) fld.starterLimit -= eyeTire(batter)
 
         // Steal attempt: runner on 1st, 2nd empty (§6.3 arm).
         const r1 = bases[0]

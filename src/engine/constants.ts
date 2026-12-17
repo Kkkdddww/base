@@ -250,17 +250,33 @@ export const TALENT = {
   twoChance: 0.05,
   /** Chance a talent is one step harder to notice than its base difficulty. */
   harderChance: 0.3,
+  /** Effect multiplier at mastery 1 / 2 / 3. */
+  levelMult: [1, 1.4, 1.8],
   effect: {
-    fireballVelo: 18,
-    /** Hard stuff is harder to square up too. */
-    fireballBreaking: 4,
-    releaseBreaking: 10,
-    rubberArmInnings: 2,
-    batEye: 0.04,
-    rangeDefense: 12,
+    /** 강속구: strikeout chance added at or above the velocity threshold, and the little below it. */
+    fireballThreshold: 62,
+    fireballK: 0.06,
+    fireballKBelow: 0.01,
+    /** 독특한 릴리스: in-play hit chance drop for the first 9 batters a pitcher faces in a game. */
+    releaseBatters: 9,
+    releaseHit: 0.07,
+    /** 고무팔: share of tournament fatigue removed per mastery multiplier (Lv1 half, Lv3 ~0.1 left). */
+    rubberArmCut: 0.5,
+    batEye: 0.03,
+    /** 선구안: innings off the opposing starter's limit per plate appearance. */
+    batEyeTire: 0.05,
+    rangeDefense: 10,
+    rangeByPosition: { SS: 1.5, CF: 1.5, '2B': 1.2, C: 0.8, '3B': 0.8, LF: 0.7, RF: 0.7, '1B': 0.4 },
+    /** 포수 리드: control/breaking added, × synergy (half at first, full after 6 months together) × need. */
     catcherLead: 5,
-    bigHeart: 0.2,
-    clutch: 0.3,
+    leadSynergyBase: 0.5,
+    leadSynergyMonths: 6,
+    leadControlRef: 55,
+    leadControlScale: 40,
+    leadNeedMin: 0.6,
+    leadNeedMax: 1.5,
+    bigHeart: 0.15,
+    clutch: 0.2,
   },
 } as const
 
@@ -278,4 +294,25 @@ export const DISCOVERY = {
   /** Units of looking with nothing open before the card says "특별한 점은 아직 보이지 않는다". */
   nothingSeenAfter: 6,
   maxNotes: 4,
+} as const
+
+/** Tournament pitching fatigue (knockout rounds back to back). Weekend league rounds start fresh. */
+export const FATIGUE = {
+  /** Share of fatigue still there at the next game. */
+  carry: 0.5,
+  /** Fatigue from a full 9-inning start (scaled by outs / 27, × 고무팔 gain). */
+  perGame: 1,
+  /** Starter innings lost at fatigue 1, and the floor. */
+  inningsLost: 3,
+  minInnings: 3,
+  /** Pitching stats × (1 − this × fatigue). */
+  statLoss: 0.08,
+} as const
+
+/** Late-game roles (closer, pinch hitter). */
+export const ROLES = {
+  /** Closer comes in for the 9th (or later) with a lead of 1 to this many runs. */
+  saveLead: 3,
+  /** A pinch hitter replaces one of the bottom-N hitters at the first close-and-late at-bat. */
+  pinchBottom: 3,
 } as const

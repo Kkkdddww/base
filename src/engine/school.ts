@@ -343,3 +343,39 @@ export function pickByPotential(cands: Player[], n = STARTING_ROSTER.freshmenPic
   const best = (p: Player) => Math.max(currentPotential(p), bestOtherPotential(p).value)
   return [...cands].sort((a, b) => best(b) - best(a)).slice(0, n).map((p) => p.id)
 }
+
+// ── Late-game roles (재능 설계 2판) ─────────────────────────
+
+/**
+ * Name a closer and a pinch hitter from what the team knows about its players' talents
+ * (`known`): a 강심장 reliever closes, a 클러치 bench bat pinch-hits. Explicit ids (the user's
+ * choice) win when they are eligible. The closer leaves the regular bullpen.
+ */
+export function assignRoles(
+  l: Lineup, players: readonly Player[], known: (p: Player) => readonly string[],
+  closerId: string | null = null, pinchId: string | null = null,
+): Lineup {
+  const relievers = l.bullpen
+  const closer = relievers.find((p) => p.id === closerId)
+    ?? (closerId === null ? relievers.filter((p) => known(p).includes('bigHeart')).sort((a, b) => pitcherOverall(b) - pitcherOverall(a))[0] : undefined)
+  const inLineup = new Set(l.batters.map((p) => p.id))
+  const bench = players.filter((p) => p.position !== 'P' && !inLineup.has(p.id))
+  const pinch = bench.find((p) => p.id === pinchId)
+    ?? (pinchId === null ? bench.filter((p) => known(p).includes('clutch')).sort((a, b) => battingValue(b) - battingValue(a))[0] : undefined)
+  return {
+    ...l,
+    bullpen: closer ? relievers.filter((p) => p !== closer) : relievers,
+    ...(closer ? { closer } : {}),
+    ...(pinch ? { pinchHitter: pinch } : {}),
+  }
+}
+
+/** Catchers remember the pitchers they caught this month (포수 리드 synergy). */
+export function recordBattery(l: Lineup): void {
+  const c = l.batters.find((p) => p.position === 'C')
+  if (!c) return
+  const b = (c.battery ??= {})
+  for (const p of [l.ace, l.closer, ...l.bullpen.slice(0, 2)]) if (p) b[p.id] = (b[p.id] ?? 0) + 1
+  const ids = Object.keys(b)
+  if (ids.length > 12) for (const id of ids.sort((x, y) => b[x] - b[y]).slice(0, ids.length - 12)) delete b[id]
+}

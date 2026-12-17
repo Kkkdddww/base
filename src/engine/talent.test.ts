@@ -6,7 +6,9 @@ import { simulateGame } from './game.ts'
 import { generatePlayer } from './player.ts'
 import { createRng } from './rng.ts'
 import { dailyCandidates } from './school.ts'
-import { clutchFactor, rangeBonus, rollTalents, TALENTS, type TalentId } from './talent.ts'
+import {
+  aiKnows, catcherLeadBonus, clutchFactor, fatigueGain, fireballK, rangeBonus, releaseHitShift, rollTalents, TALENTS, type TalentId,
+} from './talent.ts'
 import type { Lineup, Player } from './types.ts'
 
 describe('talent generation', () => {
@@ -53,28 +55,110 @@ function winRate(give: (l: Lineup) => void, n = 30_000): number {
   }
   return w / n
 }
-const talent = (id: TalentId) => [{ id, difficulty: 1 as const }]
+const talent = (id: TalentId, level: 1 | 2 | 3 = 1) => [{ id, difficulty: 1 as const, level, train: 0 }]
 
-describe('talents work in games (고도화: 재능은 실제 효과를 낸다)', () => {
+describe('talents are conditional and change decisions (재능 설계 2판)', () => {
   const base = winRate(() => {})
 
-  it.each([
-    ['fireball', (l: Lineup) => { l.ace.talents = talent('fireball') }],
-    ['release', (l: Lineup) => { l.ace.talents = talent('release') }],
-    ['catcherLead', (l: Lineup) => { l.batters.find((p) => p.position === 'C')!.talents = talent('catcherLead') }],
-    ['batEye', (l: Lineup) => { for (const p of l.batters.slice(0, 3)) p.talents = talent('batEye') }],
-  ] as const)('%s raises the win rate', (_id, give) => {
-    expect(winRate(give)).toBeGreaterThan(base + 0.005)
+  it('강속구 pays off only at or above the velocity threshold', () => {
+    const slow = makePlayer({ position: 'P', pitch: { velo: TALENT.effect.fireballThreshold - 5 } })
+    const fast = makePlayer({ position: 'P', pitch: { velo: TALENT.effect.fireballThreshold } })
+    slow.talents = talent('fireball')
+    fast.talents = talent('fireball')
+    expect(fireballK(fast)).toBeCloseTo(TALENT.effect.fireballK)
+    expect(fireballK(slow)).toBeLessThan(fireballK(fast) / 3)
+    // A fielder can be born with it: it only shows when he pitches.
+    const pool = Array.from({ length: 3000 }, (_, i) => rollTalents(`f${i}`, 'RF')).flat()
+    expect(pool.some((t) => t.id === 'fireball')).toBe(true)
   })
 
-  it('rubberArm keeps the starter in longer', () => {
-    const outs = (rubber: boolean) => {
-      const A = makeLineup({}, 'a')
-      if (rubber) A.ace.talents = talent('rubberArm')
-      const g = simulateGame(createRng(3), A, makeLineup({}, 'b'), { official: false })
-      return g.pitching['asp'].outs
+  it('독특한 릴리스 works the first time through the order only', () => {
+    const p = makePlayer({ position: 'P' })
+    p.talents = talent('release')
+    expect(releaseHitShift(p, 0)).toBeLessThan(0)
+    expect(releaseHitShift(p, 8)).toBeLessThan(0)
+    expect(releaseHitShift(p, 9)).toBe(0)
+  })
+
+  it('광역 수비 is worth most at short and center, least at first', () => {
+    const at = (pos: Player['position']) => {
+      const p = makePlayer({ position: pos })
+      p.talents = talent('range')
+      return rangeBonus([p])
     }
-    expect(outs(true)).toBeGreaterThan(outs(false))
+    expect(at('SS')).toBeGreaterThan(at('3B'))
+    expect(at('CF')).toBeGreaterThan(at('1B') * 3)
+  })
+
+  it('포수 리드 grows with the battery and helps wild pitchers most', () => {
+    const c = makePlayer({ position: 'C' })
+    c.talents = talent('catcherLead')
+    const wild = makePlayer({ position: 'P', pitch: { control: 35 } })
+    wild.id = 'wild'
+    const sharp = makePlayer({ position: 'P', pitch: { control: 70 } })
+    sharp.id = 'sharp'
+    const fresh = catcherLeadBonus(c, wild)
+    c.battery = { wild: 6 }
+    expect(catcherLeadBonus(c, wild)).toBeGreaterThan(fresh * 1.5)
+    expect(catcherLeadBonus(c, wild)).toBeGreaterThan(catcherLeadBonus(c, sharp))
+    const notCatching = makePlayer({ position: '1B' })
+    notCatching.talents = talent('catcherLead')
+    expect(catcherLeadBonus(notCatching, wild)).toBe(0)
+  })
+
+  it('mastery multiplies the effect (Lv1 → Lv3)', () => {
+    const p = makePlayer({ position: 'P', pitch: { velo: 70 } })
+    p.talents = talent('fireball', 3)
+    expect(fireballK(p)).toBeCloseTo(TALENT.effect.fireballK * TALENT.levelMult[2])
+  })
+
+  it.each([
+    ['fireball (fast ace)', (l: Lineup) => { l.ace.pitch.velo.cur = 65; l.ace.talents = talent('fireball') }, (l: Lineup) => { l.ace.pitch.velo.cur = 65 }],
+    ['release', (l: Lineup) => { l.ace.talents = talent('release') }, () => {}],
+    ['batEye', (l: Lineup) => { for (const p of l.batters.slice(0, 3)) p.talents = talent('batEye') }, () => {}],
+  ] as const)('%s raises the win rate', (_id, give, same) => {
+    const ref = same.length ? winRate((l) => same(l)) : base
+    expect(winRate((l) => { same(l); give(l) })).toBeGreaterThan(ref + 0.008)
+  })
+
+  it('a named closer takes the 9th of close games', () => {
+    const withCloser = (heart: boolean) => (l: Lineup) => {
+      const c = l.bullpen.pop()!
+      if (heart) c.talents = talent('bigHeart', 2)
+      l.closer = c
+    }
+    const A = makeLineup({ bp: 40 }, 'a')
+    withCloser(true)(A)
+    const g = Array.from({ length: 200 }, (_, i) => simulateGame(createRng(i), A, makeLineup({ bp: 40 }, 'b'), { official: true }))
+    const saves = g.filter((x) => x.events.some((e) => e.kind === 'closer'))
+    expect(saves.length).toBeGreaterThan(10)
+    for (const x of saves) {
+      const e = x.events.find((ev) => ev.kind === 'closer')!
+      expect(e.inning).toBeGreaterThanOrEqual(9)
+    }
+  })
+
+  it('pinch hitter comes in at a close late at-bat, official games only', () => {
+    const A = makeLineup({}, 'a')
+    const ph = makePlayer({ position: 'LF' })
+    ph.id = 'ph'
+    ph.talents = talent('clutch')
+    A.pinchHitter = ph
+    const used = (official: boolean) => Array.from({ length: 300 }, (_, i) => simulateGame(createRng(i), A, makeLineup({}, 'b'), { official }))
+      .filter((g) => g.events.some((e) => e.kind === 'pinchHit')).length
+    expect(used(true)).toBeGreaterThan(30)
+    expect(used(false)).toBe(0)
+  })
+
+  it('tournament fatigue shortens the ace; 고무팔 takes less of it', () => {
+    const tired = makeLineup({}, 'a')
+    tired.aceFatigue = 1
+    const outs = (l: Lineup) => simulateGame(createRng(3), l, makeLineup({}, 'b'), { official: true }).pitching['asp'].outs
+    expect(outs(tired)).toBeLessThan(outs(makeLineup({}, 'a')))
+    const rubber = makePlayer({ position: 'P' })
+    rubber.talents = talent('rubberArm')
+    expect(fatigueGain(rubber)).toBeLessThan(0.6)
+    expect(fatigueGain(makePlayer({ position: 'P' }))).toBe(1)
   })
 
   it('talentless games are unchanged (validated §6 tables stay valid)', () => {
@@ -96,11 +180,14 @@ describe('talents work in games (고도화: 재능은 실제 효과를 낸다)',
     expect(clutchFactor(c, 1, false)).toBe(1)
   })
 
-  it('광역 수비 adds to team defense', () => {
-    const fielders = makeLineup().batters.filter((p) => p.position !== 'DH')
-    expect(rangeBonus(fielders)).toBe(0)
-    fielders[0].talents = talent('range')
-    expect(rangeBonus(fielders)).toBeCloseTo(TALENT.effect.rangeDefense / 8)
+  it('AI schools know talents of their 2nd/3rd-years, not freshmen or transfers', () => {
+    const p = makePlayer()
+    p.talents = talent('clutch')
+    expect(aiKnows(p)).toEqual([])
+    p.schoolYear = 2
+    expect(aiKnows(p)).toEqual(['clutch'])
+    p.transfer = { from: 'x', monthIndex: 0 }
+    expect(aiKnows(p)).toEqual([])
   })
 })
 
@@ -109,7 +196,7 @@ describe('discovery stages (truth and knowledge kept apart)', () => {
     const p = makePlayer({ position: 'P' })
     p.id = 'd1'
     p.name = '관찰'
-    p.talents = [{ id: 'fireball', difficulty: 2 }]
+    p.talents = [{ id: 'fireball', difficulty: 2, level: 1, train: 0 }]
     return p
   }
 

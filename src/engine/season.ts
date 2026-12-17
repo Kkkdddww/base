@@ -3,14 +3,15 @@
 
 import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
-import type { DiscoveryBook } from './discovery.ts'
+import { knownTalents, type DiscoveryBook } from './discovery.ts'
+import { aiKnows } from './talent.ts'
 import { RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth } from './growth.ts'
 import { currentOverall, currentPotential } from './player.ts'
 import { createRng, deriveSeed, shuffle } from './rng.ts'
 import {
-  aiFreshmen, autoLineup, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
+  aiFreshmen, assignRoles, autoLineup, recordBattery, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
   pickByCurrent, startersOf, type Region, type School,
 } from './school.ts'
 import { teamStrength } from './strength.ts'
@@ -71,6 +72,9 @@ export interface GameState {
   aceId: string | null
   /** Players the user fixed as starters at their position (§7.1 April "주전 확정"). */
   pinnedStarters: string[]
+  /** User's closer / pinch hitter. null = suggested from discovered talents (강심장 / 클러치). */
+  closerId: string | null
+  pinchHitterId: string | null
   /** User's batting order by player id. null = recommended order. */
   battingOrder: string[] | null
   league: LeagueGroup[] | null
@@ -213,6 +217,8 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     transferOffers: null,
     aceId: null,
     pinnedStarters: [],
+    closerId: null,
+    pinchHitterId: null,
     battingOrder: null,
     league: null,
     leagueQualified: {},
@@ -235,8 +241,12 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
 // ── Lineups ─────────────────────────────────────────────────
 
 export function lineupFor(state: GameState, s: School): Lineup {
-  if (!s.isUser) return autoLineup(s.players)
-  const l = autoLineup(s.players.filter((p) => isEligible(state, p)), state.aceId ?? undefined, state.pinnedStarters)
+  if (!s.isUser) return assignRoles(autoLineup(s.players), s.players, aiKnows)
+  const eligible = s.players.filter((p) => isEligible(state, p))
+  const l = assignRoles(
+    autoLineup(eligible, state.aceId ?? undefined, state.pinnedStarters), eligible,
+    (p) => knownTalents(state.discovery, p), state.closerId, state.pinchHitterId,
+  )
   if (state.battingOrder) {
     const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
     if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
@@ -298,8 +308,11 @@ export function advanceMonth(state: GameState): MonthReport {
 
   // ③ Growth for every player in the country.
   for (const s of state.schools) {
-    const starters = startersOf(lineups.get(s.id)!)
+    const l = lineups.get(s.id)!
+    const starters = startersOf(l)
+    if (l.closer) starters.add(l.closer.id)
     for (const p of s.players) applyMonthlyGrowth(p, { month, starter: starters.has(p.id) })
+    recordBattery(l)
   }
 
   // ④ Clues.
@@ -323,6 +336,8 @@ export function advanceMonth(state: GameState): MonthReport {
     }
     if (state.aceId && !user.players.some((p) => p.id === state.aceId)) state.aceId = null
     state.pinnedStarters = state.pinnedStarters.filter((id) => user.players.some((p) => p.id === id))
+    if (state.closerId && !user.players.some((p) => p.id === state.closerId)) state.closerId = null
+    if (state.pinchHitterId && !user.players.some((p) => p.id === state.pinchHitterId)) state.pinchHitterId = null
     state.battingOrder = null
   }
   if (month === 12) report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)

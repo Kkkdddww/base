@@ -69,6 +69,8 @@ export interface Player {
    * directly; the UI reads discovery.ts. Missing = none (test fixtures).
    */
   talents?: Talent[]
+  /** Catchers: months spent as a battery with each pitcher (포수 리드 synergy). */
+  battery?: Record<string, number>
   career: Career
 }
 
@@ -92,6 +94,12 @@ export interface Lineup {
   batters: Player[]
   /** Designated ace / starting pitcher. */
   ace: Player
-  /** Other pitchers, best first. */
+  /** Other pitchers, best first (the closer is not among them). */
   bullpen: Player[]
+  /** Pitches the 9th and later with a small lead. Missing = no closer (validated §6 behavior). */
+  closer?: Player
+  /** Bench hitter sent up for a weak bat at the first close-and-late at-bat. */
+  pinchHitter?: Player
+  /** The ace's tournament fatigue 0–1 going into this game. */
+  aceFatigue?: number
 }

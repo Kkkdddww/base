@@ -17,6 +17,10 @@ export interface Talent {
   id: TalentId
   /** 1 easy … 3 hard to notice. Multiplies the evidence needed. */
   difficulty: 1 | 2 | 3
+  /** Mastery 1–3 (3단계). 1 = as born, works undiscovered. 2–3 only through the user's specialized training. */
+  level: 1 | 2 | 3
+  /** Months of specialized training (or close-game experience) toward the next level. */
+  train: number
 }
 
 export interface TalentDef {
@@ -31,14 +35,14 @@ export interface TalentDef {
 }
 
 export const TALENTS: Record<TalentId, TalentDef> = {
-  fireball: { id: 'fireball', name: '강속구', effect: '실제 경기에서 공이 기록보다 빠르다', area: 'pitch', role: 'P', baseDifficulty: 1 },
-  release: { id: 'release', name: '독특한 릴리스', effect: '타자가 공을 늦게 본다. 안타를 덜 맞는다', area: 'pitch', role: 'P', baseDifficulty: 2 },
-  rubberArm: { id: 'rubberArm', name: '고무팔', effect: '선발로 한 이닝 더 버틴다', area: 'pitch', role: 'P', baseDifficulty: 2 },
-  bigHeart: { id: 'bigHeart', name: '강심장', effect: '접전 후반에 흔들리지 않고 오히려 강해진다', area: 'mind', role: 'any', baseDifficulty: 3 },
-  batEye: { id: 'batEye', name: '정교한 선구안', effect: '볼넷이 늘고 삼진이 준다', area: 'bat', role: 'bat', baseDifficulty: 2 },
-  range: { id: 'range', name: '광역 수비', effect: '수비 범위가 넓어 팀 수비가 단단해진다', area: 'field', role: 'bat', baseDifficulty: 1 },
-  clutch: { id: 'clutch', name: '클러치 능력', effect: '7회 이후 접전 타석에서 더 잘 친다', area: 'bat', role: 'bat', baseDifficulty: 3 },
-  catcherLead: { id: 'catcherLead', name: '뛰어난 포수 리드', effect: '포수로 앉으면 투수의 제구와 변화구가 좋아진다', area: 'field', role: 'bat', baseDifficulty: 2 },
+  fireball: { id: 'fireball', name: '강속구', effect: '구속이 문턱(62)을 넘으면 삼진이 크게 는다. 야수라면 투수로 던질 때만 드러난다', area: 'pitch', role: 'any', baseDifficulty: 1 },
+  release: { id: 'release', name: '독특한 릴리스', effect: '타순이 처음 한 바퀴 도는 동안 안타를 거의 맞지 않는다. 두 바퀴째부터는 평범하다', area: 'pitch', role: 'P', baseDifficulty: 2 },
+  rubberArm: { id: 'rubberArm', name: '고무팔', effect: '대회에서 연달아 던져도 덜 지친다', area: 'pitch', role: 'P', baseDifficulty: 2 },
+  bigHeart: { id: 'bigHeart', name: '강심장', effect: '접전 후반에 흔들리지 않고 오히려 강해진다. 마무리 투수로 제격이다', area: 'mind', role: 'any', baseDifficulty: 3 },
+  batEye: { id: 'batEye', name: '정교한 선구안', effect: '볼넷이 늘고 삼진이 준다. 공을 오래 봐서 상대 선발을 빨리 지치게 한다', area: 'bat', role: 'bat', baseDifficulty: 2 },
+  range: { id: 'range', name: '광역 수비', effect: '수비 범위가 넓다. 유격수·중견수에서 가장 빛나고 1루에서는 거의 티가 안 난다', area: 'field', role: 'bat', baseDifficulty: 1 },
+  clutch: { id: 'clutch', name: '클러치 능력', effect: '7회 이후 접전 타석에서 훨씬 잘 친다. 대타로도 쓸 수 있다', area: 'bat', role: 'bat', baseDifficulty: 3 },
+  catcherLead: { id: 'catcherLead', name: '뛰어난 포수 리드', effect: '포수로 앉으면 투수를 이끈다. 오래 호흡을 맞춘 투수, 제구가 약한 투수일수록 효과가 크다', area: 'field', role: 'bat', baseDifficulty: 2 },
 }
 
 export const TALENT_IDS = Object.keys(TALENTS) as TalentId[]
@@ -69,39 +73,73 @@ export function rollTalents(id: string, role: Position | 'P'): Talent[] {
 
 function makeTalent(rng: Rng, id: TalentId): Talent {
   const d = TALENTS[id].baseDifficulty + (rng.next() < TALENT.harderChance ? 1 : 0)
-  return { id, difficulty: Math.min(3, d) as Talent['difficulty'] }
+  return { id, difficulty: Math.min(3, d) as Talent['difficulty'], level: 1, train: 0 }
 }
 
 export const hasTalent = (p: Player, id: TalentId): boolean => p.talents?.some((t) => t.id === id) ?? false
 
+export const talentOf = (p: Player, id: TalentId): Talent | undefined => p.talents?.find((t) => t.id === id)
+
+/** Effect multiplier from mastery (0 when the player lacks the talent). */
+export function mult(p: Player, id: TalentId): number {
+  const t = talentOf(p, id)
+  return t ? TALENT.levelMult[(t.level ?? 1) - 1] : 0
+}
+
 // ── Game effects (used by game.ts) ──────────────────────────
-// Every function returns the neutral value for a player without talents, and none of them draws
-// random numbers, so talentless games are exactly the validated §6 simulation.
+// Talents are conditional: each one pays off only in a situation the manager can arrange (a velocity
+// threshold, the first time through the order, a position, a battery, a close late at-bat, a role).
+// Every function is neutral for a player without the talent and draws no random numbers, so
+// talentless games are exactly the validated §6 simulation.
 
 export const T = TALENT.effect
 
-/** Pitching stats as they play: 강속구 adds velocity, 독특한 릴리스 adds deception (breaking). */
-export function pitchTalentBonus(p: Player): { velo: number; breaking: number } {
-  const fire = hasTalent(p, 'fireball')
-  return {
-    velo: fire ? T.fireballVelo : 0,
-    breaking: (fire ? T.fireballBreaking : 0) + (hasTalent(p, 'release') ? T.releaseBreaking : 0),
-  }
+/**
+ * Extra strikeout chance for a pitcher. 강속구 pays off only once the real velocity reaches the
+ * threshold (the training goal); below it there is just a little extra life on the ball.
+ */
+export function fireballK(p: Player): number {
+  const m = mult(p, 'fireball')
+  if (m === 0) return 0
+  return p.pitch.velo.cur >= T.fireballThreshold ? T.fireballK * m : T.fireballKBelow * m
 }
 
-/** 고무팔: extra starter innings. */
-export const starterInningsBonus = (p: Player): number => (hasTalent(p, 'rubberArm') ? T.rubberArmInnings : 0)
+/** 독특한 릴리스: in-play hit chance drop while `faced` (batters this pitcher has faced) < 9. */
+export function releaseHitShift(p: Player, faced: number): number {
+  return faced < T.releaseBatters ? -T.releaseHit * mult(p, 'release') : 0
+}
+
+/** 고무팔: share of tournament fatigue this pitcher takes on (1 = normal). */
+export const fatigueGain = (p: Player): number => Math.max(0, 1 - T.rubberArmCut * mult(p, 'rubberArm'))
 
 /** 정교한 선구안: walk rate up and strikeout rate down by this much. */
-export const eyeBonus = (p: Player): number => (hasTalent(p, 'batEye') ? T.batEye : 0)
+export const eyeBonus = (p: Player): number => T.batEye * mult(p, 'batEye')
+/** 정교한 선구안: innings taken off the opposing starter's limit per plate appearance. */
+export const eyeTire = (p: Player): number => T.batEyeTire * mult(p, 'batEye')
 
-/** 광역 수비: team defense value added by each fielder with it (8 fielders average). */
-export const rangeBonus = (fielders: readonly Player[]): number =>
-  fielders.filter((p) => hasTalent(p, 'range')).length * T.rangeDefense / 8
+/** 광역 수비: team defense added, by position (8 fielders average). */
+export function rangeBonus(fielders: readonly Player[]): number {
+  let sum = 0
+  for (const p of fielders) {
+    const m = mult(p, 'range')
+    if (m > 0) sum += T.rangeDefense * m * (T.rangeByPosition[p.position as keyof typeof T.rangeByPosition] ?? 0)
+  }
+  return sum / 8
+}
 
-/** 뛰어난 포수 리드: pitcher control/breaking bonus while this catcher is behind the plate. */
-export const catcherLeadBonus = (catcher: Player | null): number =>
-  catcher && catcher.position === 'C' && hasTalent(catcher, 'catcherLead') ? T.catcherLead : 0
+/**
+ * 뛰어난 포수 리드: control/breaking added to `pitcher` while this catcher is behind the plate.
+ * Grows with months the two have been a battery (`catcher.battery`) and helps wild pitchers most.
+ */
+export function catcherLeadBonus(catcher: Player | null, pitcher: Player): number {
+  if (!catcher || catcher.position !== 'C') return 0
+  const m = mult(catcher, 'catcherLead')
+  if (m === 0) return 0
+  const months = catcher.battery?.[pitcher.id] ?? 0
+  const synergy = T.leadSynergyBase + (1 - T.leadSynergyBase) * Math.min(1, months / T.leadSynergyMonths)
+  const need = Math.min(T.leadNeedMax, Math.max(T.leadNeedMin, 1 + (T.leadControlRef - pitcher.pitch.control.cur) / T.leadControlScale))
+  return T.catcherLead * m * synergy * need
+}
 
 /**
  * Close-and-late multiplier on top of hidden mental (§6.3). 강심장 never plays weaker than "strong";
@@ -109,7 +147,18 @@ export const catcherLeadBonus = (catcher: Player | null): number =>
  */
 export function clutchFactor(p: Player, mentalFactor: number, batting: boolean): number {
   let f = mentalFactor
-  if (hasTalent(p, 'bigHeart')) f = Math.max(f, 1 + T.bigHeart)
-  if (batting && hasTalent(p, 'clutch')) f *= 1 + T.clutch
+  const heart = mult(p, 'bigHeart')
+  if (heart > 0) f = Math.max(f, 1 + T.bigHeart * heart)
+  const cl = mult(p, 'clutch')
+  if (batting && cl > 0) f *= 1 + T.clutch * cl
   return f
 }
+
+// ── Who knows what (P0: AI schools use talents too) ─────────
+
+/**
+ * AI schools see their own players' talents once they have been around a year: 2nd/3rd-years who
+ * did not just transfer. Freshmen and transfers are the manager's window to get there first.
+ */
+export const aiKnows = (p: Player): TalentId[] =>
+  p.schoolYear >= 2 && !p.transfer ? (p.talents ?? []).map((t) => t.id) : []

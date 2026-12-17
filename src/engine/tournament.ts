@@ -1,9 +1,10 @@
 // Tournaments of one season (CLAUDE.md §7.3) and their side effects:
 // rank points, draft exposure (§8), official batting lines and highlight counts.
 
-import { EXPOSURE, RANK_POINTS } from './constants.ts'
+import { EXPOSURE, FATIGUE, RANK_POINTS } from './constants.ts'
 import { highlightCandidates, pickHighlights, simulateGame, type GameEvent, type GameResult, type Highlight } from './game.ts'
 import type { Rng } from './rng.ts'
+import { fatigueGain } from './talent.ts'
 import type { Region, School } from './school.ts'
 import type { Lineup, Player } from './types.ts'
 
@@ -15,6 +16,8 @@ export const TOURNAMENT_NAME: Record<TournamentId, string> = {
 export interface Entry {
   school: School
   lineup: Lineup
+  /** Starters' fatigue within a knockout tournament, by pitcher id. Weekend league games start fresh. */
+  fatigue?: Record<string, number>
 }
 
 export interface UserGame {
@@ -53,7 +56,22 @@ function isHighlightEvent(e: GameEvent, playerId: string): boolean {
 export function playMatch(
   rng: Rng, book: TournamentBook, t: TournamentId, round: string, home: Entry, away: Entry,
 ): { winner: Entry; loser: Entry; result: GameResult } {
-  const result = simulateGame(rng, home.lineup, away.lineup, { official: true })
+  const tired = t !== 'league'
+  const withFatigue = (e: Entry): Lineup => {
+    const f = tired ? e.fatigue?.[e.lineup.ace.id] ?? 0 : 0
+    return f > 0 ? { ...e.lineup, aceFatigue: f } : e.lineup
+  }
+  const result = simulateGame(rng, withFatigue(home), withFatigue(away), { official: true })
+  if (tired) {
+    // Back-to-back knockout games: fatigue carries over; 고무팔 takes less of it.
+    for (const e of [home, away]) {
+      const f = (e.fatigue ??= {})
+      for (const id of Object.keys(f)) f[id] *= FATIGUE.carry
+      const ace = e.lineup.ace
+      const outs = result.pitching[ace.id]?.outs ?? 0
+      f[ace.id] = Math.min(1, (f[ace.id] ?? 0) + (outs / 27) * FATIGUE.perGame * fatigueGain(ace))
+    }
+  }
   const winner = result.winner === 'home' ? home : away
   const loser = winner === home ? away : home
 
