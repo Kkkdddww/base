@@ -348,5 +348,10 @@ export const OBSERVATION = {
     rubberStart: 1,
     gameCaught: 0.5,
     gameFielded: 0.3,
+    /** Close late at-bats in a month that count as a month of 클러치/강심장 experience. */
+    experiencePa: 2,
   },
 } as const
+
+/** Talent mastery (mastery.ts): months of specialized training / close-game experience per level. */
+export const MASTERY = { monthsPerLevel: 4 } as const

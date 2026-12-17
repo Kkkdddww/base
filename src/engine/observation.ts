@@ -15,6 +15,7 @@ import { CLUTCH, OBSERVATION, POSITION_GROUP, TALENT } from './constants.ts'
 import { addEvidence, dated, noteLooked, proveTalent, type DiscoveryBook, type StageChange } from './discovery.ts'
 import type { GameEvent } from './game.ts'
 import { createRng, deriveSeed, hashString, pick, uniform } from './rng.ts'
+import { addExperience, type LevelUp } from './mastery.ts'
 import { TALENTS, type TalentArea, type TalentId } from './talent.ts'
 import type { FieldPos, Lineup, Month, Player, Position } from './types.ts'
 
@@ -246,11 +247,11 @@ function linesFrom(games: { events: GameEvent[]; ourHalf: 'home' | 'away' }[]): 
 export function gameEvidence(
   ctx: ObservationContext, players: readonly Player[], lineup: Lineup,
   games: { events: GameEvent[]; ourHalf: 'home' | 'away' }[],
-): StageChange[] {
+): (StageChange | LevelUp)[] {
   if (games.length === 0) return []
   const W = OBSERVATION.game
   const lines = linesFrom(games)
-  const out: StageChange[] = []
+  const out: (StageChange | LevelUp)[] = []
   const note = (text: string) => dated(ctx.runYear, ctx.month, text)
   const fieldPos = new Map(lineup.batters.map((p) => [p.id, p.position]))
   for (const p of players) {
@@ -318,6 +319,11 @@ export function gameEvidence(
       if (proof) {
         const pr = proveTalent(ctx.book, p, i, ctx.monthIndex, note(`실전 검증 · ${proof}`))
         if (pr) out.push(pr)
+      }
+      // 클러치 / 강심장 grow only from close-game experience (mastery.ts).
+      if ((t.id === 'clutch' || t.id === 'bigHeart') && l && (l.clutchPa >= OBSERVATION.game.experiencePa || l.closerIn > 0)) {
+        const up = addExperience(ctx.book, p, t.id, 1)
+        if (up) out.push(up)
       }
     })
   }

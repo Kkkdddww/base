@@ -1,6 +1,6 @@
 // Core data types (CLAUDE.md §4). Plain data only, so saves are JSON.
 
-import type { Talent } from './talent.ts'
+import type { Talent, TalentId } from './talent.ts'
 
 export type BatStat = 'contact' | 'power' | 'defense' | 'speed' | 'arm'
 export type PitchStat = 'velo' | 'control' | 'breaking' | 'stamina'
@@ -69,6 +69,8 @@ export interface Player {
    * directly; the UI reads discovery.ts. Missing = none (test fixtures).
    */
   talents?: Talent[]
+  /** Specialized training on a discovered talent (mastery.ts). Missing/null = none. */
+  talentFocus?: TalentId | null
   /** Catchers: months spent as a battery with each pitcher (포수 리드 synergy). */
   battery?: Record<string, number>
   career: Career

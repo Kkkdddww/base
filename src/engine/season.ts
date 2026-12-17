@@ -5,6 +5,7 @@ import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiKnows } from './talent.ts'
+import { tickTraining, trainingFocus } from './mastery.ts'
 import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
@@ -345,7 +346,13 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const l = lineups.get(s.id)!
     const starters = startersOf(l)
     if (l.closer) starters.add(l.closer.id)
-    for (const p of s.players) applyMonthlyGrowth(p, { month, starter: starters.has(p.id) })
+    for (const p of s.players) {
+      applyMonthlyGrowth(p, { month, starter: starters.has(p.id), focus: s.isUser ? trainingFocus(state.discovery, p) : undefined })
+      if (s.isUser) {
+        const up = tickTraining(state.discovery, p)
+        if (up) report.discoveries.push(up.text)
+      }
+    }
     recordBattery(l)
   }
 
