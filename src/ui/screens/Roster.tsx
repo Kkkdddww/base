@@ -138,7 +138,7 @@ function Lineup() {
             ? <button type="button" className={`btn-text ${dragCls(dh.id)}`} onClick={() => open(dh.id)} {...src(dh)}>{dh.name} · {gradeNow(dh)}</button>
             : <span className="faint">비어 있음</span>}
         </div>
-        <p className="p faint">주황색 테두리: 다른 포지션 잠재력이 더 높은 선수. 벤치 선수를 수비 위치나 지명타자 칸에 놓으면 주전이 된다. 다른 포지션에 놓으면 전향이라 한 번 더 묻는다.</p>
+        <p className="p faint">주황색 테두리: 다른 포지션 잠재력이 더 높은 선수. 벤치 선수를 수비 위치나 지명타자 칸에 놓으면 주전이 된다. 성장은 공식전에 실제로 나간 만큼 빨라진다. 다른 포지션에 놓으면 전향이라 한 번 더 묻는다.</p>
       </section>
 
       <section className="card stack">
@@ -227,7 +227,7 @@ function Mound({ dropCls, dragCls, src, open }: {
       </div>
       <p className="p faint">
         필승조는 7회부터 2점 차 이내로 지거나 3점 차 이내로 앞설 때 두 이닝씩 던지고, 그 밖의 상황과 이른 계투는 나머지 투수가 맡는다.
-        좋은 계투를 넣으면 비워 둘 때와 거의 같다. 덜 자란 투수를 넣으면 이기기는 조금 어려워지지만 주전으로 쳐서 더 빨리 큰다.
+        좋은 계투를 넣으면 비워 둘 때와 거의 같다. 덜 자란 투수를 넣으면 이기기는 조금 어려워진다.
         비워 두면 좋은 계투부터 차례로 나간다. 마무리를 비워 두면 강심장을 발견한 투수가 자동으로 맡는다.
       </p>
     </section>

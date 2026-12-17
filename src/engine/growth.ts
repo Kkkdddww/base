@@ -10,8 +10,10 @@ import {
 
 export interface GrowthContext {
   month: Month
-  /** In the starting lineup / rotation this month. */
+  /** Counted as a regular this month (주전 개월). Sets growth when `play` is missing. */
   starter: boolean
+  /** Playing time 0–1 (PLAYING_TIME): growth = bench + (starter − bench) × play. Overrides `starter` for growth. */
+  play?: number
   /** Training focus override (§5). Defaults to the player's own `focus`. Empty = all ×1.0. */
   focus?: readonly Stat[]
   /** Spent the season as cleanup hitter (§6.4). Not used in v0.1. */
@@ -34,7 +36,8 @@ export function baseModifier(p: Player, ctx: GrowthContext): number {
   let k = GROWTH.typeByYear[p.growthType][p.schoolYear - 1]
   if (has(GROWTH.winterMonths, ctx.month)) k *= GROWTH.winter
   if (has(GROWTH.tournamentMonths, ctx.month)) k *= GROWTH.tournament
-  k *= ctx.starter ? GROWTH.starter : GROWTH.bench
+  const play = ctx.play ?? (ctx.starter ? 1 : 0)
+  k *= GROWTH.bench + (GROWTH.starter - GROWTH.bench) * play
   if (p.twoWay) k *= GROWTH.twoWay
   if (ctx.cleanup) k *= GROWTH.cleanup
   if (ctx.extra !== undefined) k *= ctx.extra

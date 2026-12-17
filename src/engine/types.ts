@@ -94,6 +94,11 @@ export interface Player {
 export interface Career {
   monthsStarter: number
   monthsBench: number
+  /** Playing time 0–1 from official games (PLAYING_TIME). Missing = no official month yet. */
+  play?: number
+  /** This month's official plate appearances and outs pitched (reset after each month). */
+  monthPa?: number
+  monthOuts?: number
   /** Total stat gain of the growing set, one entry per month (newest last, keep 12). §9 growth graph. */
   monthlyGain: number[]
   /** Draft exposure points E (§8), already capped at 30 when read. */

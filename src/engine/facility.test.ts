@@ -14,15 +14,15 @@ describe('facilities (고도화 7단계)', () => {
 
   it('effects: bench growth, winter, weight room, recovery', () => {
     const f = noFacilities()
-    expect(facilityGrowth(f, 12, false)).toBe(1)
+    expect(facilityGrowth(f, 12, 0)).toBe(1)
     expect(facilityStats(f)).toBeUndefined()
     f.field = 2
     f.indoor = 1
     f.weight = 1
     f.rehab = 2
-    expect(facilityGrowth(f, 5, true)).toBe(1)
-    expect(facilityGrowth(f, 5, false)).toBeCloseTo(1.0 / 0.8)
-    expect(facilityGrowth(f, 1, true)).toBeCloseTo(1.15)
+    expect(facilityGrowth(f, 5, 1)).toBe(1)
+    expect(facilityGrowth(f, 5, 0)).toBeCloseTo(1.0 / 0.8)
+    expect(facilityGrowth(f, 1, 1)).toBeCloseTo(1.15)
     expect(facilityStats(f)).toEqual({ power: 1.12, velo: 1.12 })
     expect(fatigueCarry(f)).toBeCloseTo(0.3)
   })

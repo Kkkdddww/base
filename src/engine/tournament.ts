@@ -44,6 +44,8 @@ export interface TournamentBook {
   userHighlights: Highlight[]
   /** Every official game this month, both sides (월간 결산 전국 평균). */
   league?: TeamTotals
+  /** Official games per school this month (playing time, PLAYING_TIME). */
+  games?: Record<string, number>
 }
 
 // ── Single game with bookkeeping ────────────────────────────
@@ -92,6 +94,7 @@ export function playMatch(
 
   // Official batting lines and highlight counts for every player in the game.
   for (const entry of [home, away]) {
+    countAppearances(book, entry.school.id, entry.lineup, result)
     for (const p of entry.lineup.batters) {
       const line = result.batting[p.id]
       if (line) {
@@ -120,6 +123,18 @@ export function playMatch(
     book.userHighlights.push(...highlightCandidates(result, side, players, round))
   }
   return { winner, loser, result }
+}
+
+/** Playing time: this game's plate appearances and outs for everyone who played (all schools). */
+export function countAppearances(book: Pick<TournamentBook, 'games'>, schoolId: string, l: Lineup, result: GameResult): void {
+  if (book.games) book.games[schoolId] = (book.games[schoolId] ?? 0) + 1
+  const roster = [...l.batters, l.ace, ...l.bullpen, ...(l.closer ? [l.closer] : []), ...(l.pinchHitter ? [l.pinchHitter] : [])]
+  for (const p of new Set(roster)) {
+    const pa = result.batting[p.id]?.pa ?? 0
+    const outs = result.pitching[p.id]?.outs ?? 0
+    if (pa) p.career.monthPa = (p.career.monthPa ?? 0) + pa
+    if (outs) p.career.monthOuts = (p.career.monthOuts ?? 0) + outs
+  }
 }
 
 const addPoints = (book: TournamentBook, s: School, n: number) => {

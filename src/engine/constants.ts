@@ -107,6 +107,22 @@ export const GROWTH = {
   cleanup: 1.1,
 } as const
 
+/**
+ * Playing time (밸런스 개선 1): growth and morale follow official appearances, not the lineup on paper.
+ * Share this month = PA / (team games × batPaPerGame) for hitters, outs / (team games × pitchOutsPerGame)
+ * for pitchers, 0–1. It blends into the kept value with weight games / (games + memoryGames), so one
+ * appearance moves little; months without games keep the last value. Growth = bench + (1 − bench) × play.
+ */
+export const PLAYING_TIME = {
+  batPaPerGame: 3.5,
+  pitchOutsPerGame: 6,
+  memoryGames: 2,
+  /** Before a player's first official month (freshmen, year 1 March). */
+  unknown: 1,
+  /** At or above this a player counts as a regular (morale, 주전 개월, goals). */
+  regular: 0.5,
+} as const
+
 // ── §6.1 Team strength ──────────────────────────────────────
 /** Measured in the engine: each component +10 → share of the all +10 win logit (150k games). */
 export const STRENGTH_WEIGHTS = { batting: 0.48, starter: 0.23, bullpen: 0.14, defense: 0.15 } as const

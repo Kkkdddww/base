@@ -1,6 +1,7 @@
 // One run: 36 months from year-1 March (CLAUDE.md §7). `advanceMonth` is the only way time passes.
 // The state is plain JSON (plus Player objects) so it can be saved as-is, RNG state included (§2).
 
+import { isRegular, playOf, settlePlayingTime } from './playtime.ts'
 import { addGame, addLine, emptyLine, emptyTotals, gameLines, type StatLine, type TeamTotals } from './stats.ts'
 import type { TalentId } from './talent.ts'
 import { monthAt } from './calendar.ts'
@@ -31,7 +32,7 @@ import {
 } from './school.ts'
 import { teamStrength } from './strength.ts'
 import {
-  finishLeague, makeLeagueGroups, playFall, playLeagueRounds, playNational, playQualifier, userHighlights,
+  countAppearances, finishLeague, makeLeagueGroups, playFall, playLeagueRounds, playNational, playQualifier, userHighlights,
   TOURNAMENT_NAME, type Entry, type LeagueGroup, type TournamentBook, type TournamentId,
 } from './tournament.ts'
 import type { FieldPos, Lineup, Month, Player, Position, SchoolYear, Stat, Tactics } from './types.ts'
@@ -453,7 +454,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     ...(s.isUser ? { fatigueCarry: fatigueCarry(state.facilities) } : {}),
   }]))
   const pointsBefore = state.points[user.id] ?? 0
-  const book: TournamentBook = { points: state.points, userGames: [], userHighlights: [], league: emptyTotals() }
+  const book: TournamentBook = { points: state.points, userGames: [], userHighlights: [], league: emptyTotals(), games: {} }
   const rankBefore = state.rank[user.id] ?? 64
   const tournament = MONTH_INFO[month].tournament
   if (tournament) playTournamentMonth(state, rng, book, entries, month, runYear, report)
@@ -477,6 +478,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
       const r = simulateGame(createRng(deriveSeed(state.runSeed, 3000 + state.monthIndex)), lineups.get(user.id)!, lineups.get(rival.id)!, { official: true })
       vsRival.push({ tournament: 'league', round: '정기전', opponent: rival.name, home: true, result: r, won: r.winner === 'home' })
       played.push(vsRival.at(-1)!)
+      countAppearances(book, user.id, lineups.get(user.id)!, r)
+      countAppearances(book, rival.id, lineups.get(rival.id)!, r)
       report.games.push({ tournament: 'rivalry', round: '라이벌 정기전', opponent: rival.name, score: `${r.score.home}:${r.score.away}`, won: r.winner === 'home' })
     }
     for (const g of vsRival) {
@@ -491,6 +494,10 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
       report.lines.push(`라이벌 ${rival.name}에게 졌다 (통산 ${state.rivalRecord.w}승 ${state.rivalRecord.l}패)`)
     }
   }
+
+  // Playing time from the official games just played (months without games keep the last value).
+  for (const x of state.schools) settlePlayingTime(x.players, book.games![x.id] ?? 0)
+  const playedThisMonth = (book.games![user.id] ?? 0) > 0
 
   // Records (선수 기록): this month's lines, added to each player's year.
   const team = emptyTotals()
@@ -514,8 +521,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   report.discoveries = seen.map((c) => c.text)
 
   // Personal goals reached in this month's games (morale.ts).
-  const ourStarters = startersOf(lineups.get(user.id)!)
-  if (book.userGames.length > 0) {
+  const ourStarters = new Set(user.players.filter(isRegular).map((p) => p.id))
+  if (playedThisMonth) {
     for (const p of user.players) {
       const g = p.goal
       if (g?.state !== 'open') continue
@@ -527,7 +534,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     }
   }
   // The last summer (고도화 5단계): 3rd-years remember whether they played their last national tournament.
-  if (isLastSummer(month) && book.userGames.length > 0) {
+  if (isLastSummer(month) && playedThisMonth) {
     for (const p of user.players) {
       if (p.schoolYear !== 3) continue
       const played = ourStarters.has(p.id)
@@ -556,13 +563,12 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   const growth: MonthSummary['growth'] = []
   for (const s of state.schools) {
     const l = lineups.get(s.id)!
-    const starters = startersOf(l)
-    if (l.closer) starters.add(l.closer.id)
     for (const p of s.players) {
+      const play = playOf(p)
       const gains = applyMonthlyGrowth(p, {
-        month, starter: starters.has(p.id),
+        month, starter: isRegular(p), play,
         statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined,
-        extra: s.isUser ? moraleGrowth(p) * facilityGrowth(state.facilities, month, starters.has(p.id)) : undefined,
+        extra: s.isUser ? moraleGrowth(p) * facilityGrowth(state.facilities, month, play) : undefined,
         statExtra: s.isUser ? facilityStats(state.facilities) : undefined,
       })
       if (s.isUser) {

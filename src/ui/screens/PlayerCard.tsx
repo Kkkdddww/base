@@ -21,6 +21,13 @@ import { findPlayer, isOwn } from '../players.ts'
 import { TalentCard } from './TalentCard.tsx'
 import { RecordCard } from '../components/StatTable.tsx'
 
+/** Playing time in words (PLAYING_TIME): never a number. */
+function playLabel(p: Player): string {
+  if (p.career.play === undefined) return '공식전 출전 전'
+  const v = p.career.play
+  return v >= 0.75 ? '출전 많음' : v >= 0.5 ? '꾸준히 출전' : v >= 0.2 ? '가끔 출전' : '출전 거의 없음'
+}
+
 const ROLE_CHOICES: [PitcherRole, string][] = [['ace', '선발'], ['setup', '필승조'], ['closer', '마무리'], ['pen', '계투']]
 
 export function PlayerCard({ id }: { id: string }) {
@@ -90,6 +97,7 @@ export function PlayerCard({ id }: { id: string }) {
         {p.transfer && !isEligible(s, p) && <Chip tone="danger">출전 정지 {p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월</Chip>}
         {own && monthsLeft(p, month) > 0 && <Chip tone={isLastSummer(month) ? 'warn' : 'plain'}>{isLastSummer(month) ? '마지막 여름 · ' : ''}드래프트까지 {monthsLeft(p, month)}개월</Chip>}
         {pinned && <Chip>주전 고정</Chip>}
+        {own && <Chip tone="plain">{playLabel(p)}</Chip>}
         {role && role !== 'pen' && <Chip>{ROLE_CHOICES.find(([r]) => r === role)![1]}</Chip>}
       </div>
 
@@ -193,7 +201,7 @@ export function PlayerCard({ id }: { id: string }) {
             {pitcher
               ? '필승조는 7회부터 접전에 두 이닝씩, 마무리는 9회 이후 1~3점 차로 앞설 때 나온다. 선수단 탭 마운드 칸에서 끌어다 놓아도 된다.'
               : '대타는 벤치에 있을 때만, 공식전 7회 이후 접전에서 약한 타자 대신 한 번 나간다. 지정하지 않으면 클러치로 밝혀진 벤치 선수가 맡는다.'}
-            {' '}벤치에 앉은 달은 성장이 0.8배다.
+            {' '}성장은 공식전에 실제로 나간 만큼 빨라진다(거의 못 나가면 0.8배, 꾸준히 나가면 1배). 경기가 없는 달은 직전 대회의 출전을 따른다.
           </p>
         </section>
       )}
