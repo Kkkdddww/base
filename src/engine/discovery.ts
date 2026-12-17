@@ -26,6 +26,8 @@ export interface Lead {
   stage: DiscoveryStage
   /** The other name shown beside the true one at stage 2. Fixed when stage 2 is reached. */
   decoy?: TalentId
+  /** Month index when stage 3 (confirmed) was reached. */
+  foundAt?: number
   /** Month index when stage 4 was reached. */
   provenAt?: number
   /** False lead that turned out to be nothing. */
@@ -80,7 +82,7 @@ function pushNote(lead: Lead, note: string | undefined) {
  * that fits this talent ≈ 1). Returns the stage change, if any.
  */
 export function addEvidence(
-  book: DiscoveryBook, p: Player, talentIndex: number, amount: number, note?: string, hint?: string,
+  book: DiscoveryBook, p: Player, talentIndex: number, amount: number, note?: string, hint?: string, monthIndex?: number,
 ): StageChange | null {
   const t = p.talents?.[talentIndex]
   if (!t || amount <= 0) return null
@@ -103,6 +105,7 @@ export function addEvidence(
   if (before < 3) lead.stage = stageFor(lead.progress, needed(t.difficulty))
   if (lead.stage >= 1) pushNote(lead, note)
   if (lead.stage === before) return null
+  if (lead.stage >= 3 && lead.foundAt === undefined && monthIndex !== undefined) lead.foundAt = monthIndex
   if (lead.stage >= 2 && !lead.decoy) lead.decoy = decoyFor(p.id, t.id)
   return { playerId: p.id, stage: lead.stage, text: changeText(p, lead) }
 }

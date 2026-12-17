@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { draftStory, runDraft } from './draft.ts'
+import type { DiscoveryBook } from './discovery.ts'
 import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { createRng } from './rng.ts'
 import { dailyCandidates, isGem, laterCandidates, pickByCurrent, pickByPotential, reputationFromRank } from './school.ts'
@@ -385,5 +386,23 @@ describe('draft card story (§10)', () => {
       expect(lines.every((l) => l.length > 5)).toBe(true)
       expect(lines[3]).toContain(d.pick !== null ? '라운드' : '대학')
     }
+  })
+})
+
+describe('draft card talent line (§15)', () => {
+  it('shows only talents the manager found, with school-year dates', () => {
+    const s = newGame(DATE, 31)
+    playTo(s, 7)
+    const d = s.draftHistory[0]
+    const p = s.alumni.find((x) => x.id === d.playerId)!
+    p.talents = [{ id: 'release', difficulty: 2, level: 3, train: 0 }]
+    const pick = { ...d, runYear: 1 }
+    // Hidden talent: the card says nothing about it.
+    expect(draftStory(pick, p, {}).join(' ')).not.toContain('릴리스')
+    const book: DiscoveryBook = {
+      [p.id]: { observed: 3, leads: [{ talent: 0, area: 'pitch', progress: 5, stage: 4, foundAt: 2, provenAt: 4, notes: [] }] },
+    }
+    // Run month 2 = 1년차 5월, the draft year (1) is the player's 3rd year.
+    expect(draftStory(pick, p, book)[2]).toBe('3학년 5월 독특한 릴리스 발견 → 3학년 7월 실전 검증 → 숙련 3단계')
   })
 })

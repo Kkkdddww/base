@@ -131,7 +131,7 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
       : locked ? TALENT.lockedHintWeight : AREA_WEIGHT[kind](p)[TALENTS[t.id].area] * (kind === 'analysis' ? ANALYSIS_EXTRA[t.id] ?? 1 : 1)
     if (w <= 0) return
     const ev = amount * w * fade * uniform(rng, 0.7, 1.3)
-    const c = addEvidence(ctx.book, p, i, ev, note(LOOK_NOTE[kind](t.id, testPos)), locked ? LOCKED_HINT[t.id] : undefined)
+    const c = addEvidence(ctx.book, p, i, ev, note(LOOK_NOTE[kind](t.id, testPos)), locked ? LOCKED_HINT[t.id] : undefined, ctx.monthIndex)
     if (c) changes.push(c)
   })
   // A look with nothing to find may still (rarely, once a year) throw up a false lead.
@@ -312,7 +312,7 @@ export function gameEvidence(
           break
       }
       if (ev <= 0) return
-      const c = addEvidence(ctx.book, p, i, ev, note(`경기에서 · ${text}`))
+      const c = addEvidence(ctx.book, p, i, ev, note(`경기에서 · ${text}`), undefined, ctx.monthIndex)
       if (c) out.push(c)
       if (proof) {
         const pr = proveTalent(ctx.book, p, i, ctx.monthIndex, note(`실전 검증 · ${proof}`))

@@ -1,12 +1,15 @@
 // Pro draft (CLAUDE.md §8): every 3rd-year in the country ranked by draft score; top 100 picked.
 
+import { monthAt } from './calendar.ts'
 import { DRAFT, POSITION_LABEL, SCOUT_INTEREST } from './constants.ts'
+import type { DiscoveryBook } from './discovery.ts'
 import {
   currentGrade, currentOverall, currentPotential, fieldOverall, gradeIndex, mentalTier, pitcherOverall,
   potentialGrade, realization,
 } from './player.ts'
 import { uniform, type Rng } from './rng.ts'
 import type { School } from './school.ts'
+import { TALENTS } from './talent.ts'
 import { exposureScore } from './tournament.ts'
 import type { Grade, Player, Position } from './types.ts'
 
@@ -124,8 +127,10 @@ export function projectedRanks(schools: School[]): Map<string, number> {
 /**
  * The four story lines of the draft card (§10): entry, position path, tournaments, result.
  * `p` is the alumni record (career, transfer); without it the lines use the pick alone.
+ * With the manager's discovery book, a talent the manager found replaces the tournament line
+ * ("2학년 5월 독특한 릴리스 발견 → 3학년 7월 실전 검증 → 숙련 3단계"). Undiscovered talents never show.
  */
-export function draftStory(pick: DraftPick, p?: Player): string[] {
+export function draftStory(pick: DraftPick, p?: Player, book?: DiscoveryBook): string[] {
   const entryPos = POSITION_LABEL[p?.entry.position ?? pick.position]
   const entry = p?.transfer
     ? `${p.transfer.from}에서 전학 온 ${entryPos}, 입학 때 ${pick.entryGrade} · 잠재력 ${pick.entryPotential}`
@@ -142,8 +147,31 @@ export function draftStory(pick: DraftPick, p?: Player): string[] {
     if (c.monthsStarter > 0) parts.push(`주전 ${c.monthsStarter}개월`)
     if (parts.length) games = parts.join(' · ')
   }
+  const talent = p && book ? talentStory(pick, p, book) : null
+  if (talent) games = talent
   const result = pick.pick !== null
     ? `${pick.round}라운드 전체 ${pick.pick}순위로 프로 지명, 졸업 ${pick.finalGrade}`
     : `지명받지 못하고 대학 진학, 졸업 ${pick.finalGrade}${pick.shortfall ? ` (${pick.shortfall})` : ''}`
   return [entry, path, games, result]
+}
+
+/** The card line for the most advanced talent the manager found (stage 3+), or null. */
+export function talentStory(pick: DraftPick, p: Player, book: DiscoveryBook): string | null {
+  const leads = (book[p.id]?.leads ?? []).filter((l) => l.talent >= 0 && l.stage >= 3 && p.talents?.[l.talent])
+  if (leads.length === 0) return null
+  const level = (i: number) => p.talents![i].level
+  leads.sort((a, b) => b.stage - a.stage || level(b.talent) - level(a.talent) || (a.foundAt ?? 99) - (b.foundAt ?? 99))
+  const lead = leads[0]
+  const t = p.talents![lead.talent]
+  // School year at a run month: the draft year is the player's 3rd year.
+  const when = (n: number) => {
+    const { runYear, month } = monthAt(n)
+    const sy = 3 - ((pick.runYear ?? runYear) - runYear)
+    return sy >= 1 ? `${sy}학년 ${month}월` : `${month}월`
+  }
+  const parts = [`${lead.foundAt !== undefined ? `${when(lead.foundAt)} ` : ''}${TALENTS[t.id].name} 발견`]
+  if (lead.stage >= 4 && lead.provenAt !== undefined) parts.push(`${when(lead.provenAt)} 실전 검증`)
+  if (t.level >= 2) parts.push(`숙련 ${t.level}단계`)
+  const line = parts.join(' → ')
+  return leads.length > 1 ? `${line} 외 재능 ${leads.length - 1}개` : line
 }
