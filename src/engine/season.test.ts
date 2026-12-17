@@ -278,10 +278,14 @@ describe('§8 draft distribution over the national population', () => {
 
 describe('tiers stay apart (§7.3 "명문은 꾸준하다")', () => {
   it('year-3 average strength: elite > strong > mid > weak', () => {
-    const s = newGame(DATE, 4242)
-    playTo(s, 24 + 5) // year 3 August
+    // Three runs averaged: one seed alone sat right at the mid/weak margin.
+    const runs = [4242, 1, 2].map((seed) => {
+      const s = newGame(DATE, seed)
+      playTo(s, 24 + 5) // year 3 August
+      return s
+    })
     const avg = (t: string) => {
-      const xs = s.schools.filter((x) => x.tier === t && !x.isUser).map((x) => teamStrength(lineupFor(s, x)).total)
+      const xs = runs.flatMap((s) => s.schools.filter((x) => x.tier === t && !x.isUser).map((x) => teamStrength(lineupFor(s, x)).total))
       return xs.reduce((a, b) => a + b, 0) / xs.length
     }
     expect(avg('elite')).toBeGreaterThan(avg('strong') + 4)

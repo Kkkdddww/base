@@ -3,6 +3,7 @@
 
 import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
+import type { DiscoveryBook } from './discovery.ts'
 import { RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth } from './growth.ts'
@@ -19,7 +20,7 @@ import {
 } from './tournament.ts'
 import type { Lineup, Month, Player, SchoolYear } from './types.ts'
 
-export const SAVE_VERSION = 1
+export const SAVE_VERSION = 2
 export const RUN_MONTHS = 36
 
 export interface GameSummary {
@@ -89,6 +90,8 @@ export interface GameState {
   reports: MonthReport[]
   /** Best tournament result per run year, e.g. "전국대회 본선 4강". */
   bestResult: Record<number, string>
+  /** What the manager knows about hidden talents, by player id (discovery.ts). Truth stays on the player. */
+  discovery: DiscoveryBook
   finished: boolean
 }
 
@@ -222,6 +225,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     clues: [],
     reports: [],
     bestResult: {},
+    discovery: {},
     finished: false,
   }
   updateRanks(state)

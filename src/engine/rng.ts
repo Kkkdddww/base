@@ -73,3 +73,13 @@ export function kstDateSeed(now: Date): number {
 export function shuffle<T>(rng: Rng, xs: readonly T[]): T[] {
   return [...xs].map((x) => [rng.next(), x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x)
 }
+
+/** FNV-1a hash of a string, for seeds tied to an id (e.g. a player's talents). */
+export function hashString(s: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return h >>> 0
+}

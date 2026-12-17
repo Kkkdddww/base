@@ -7,6 +7,7 @@ import {
   type PotentialDistribution,
 } from './constants.ts'
 import { chance, normal, pick, uniform, type Rng } from './rng.ts'
+import { rollTalents } from './talent.ts'
 import {
   BAT_STATS, FIELD_POSITIONS, PITCH_STATS,
   type BatStat, type Career, type FieldPos, type Grade, type GrowthType, type PitchStat, type Player,
@@ -252,8 +253,9 @@ export function generatePlayer(rng: Rng, opts: GenerateOptions): Player {
   if (isPitcher) pinStart(pitch, weightedPitch)
   else pinStart(bat, weightedBat(own!, aptitude[own!]))
 
+  const id = `p${(rng.next() * 2 ** 32 >>> 0).toString(36)}${(rng.next() * 2 ** 32 >>> 0).toString(36)}`
   return {
-    id: `p${(rng.next() * 2 ** 32 >>> 0).toString(36)}${(rng.next() * 2 ** 32 >>> 0).toString(36)}`,
+    id,
     name: opts.name ?? randomName(rng),
     schoolYear: opts.schoolYear,
     position: role,
@@ -268,6 +270,7 @@ export function generatePlayer(rng: Rng, opts: GenerateOptions): Player {
     conversions: [],
     focus: [],
     entry: { overall: current, potential, position: role },
+    talents: rollTalents(id, role),
     career: emptyCareer(),
   }
 }

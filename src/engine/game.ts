@@ -6,6 +6,7 @@ import {
 import { clamp, mentalTier } from './player.ts'
 import type { Rng } from './rng.ts'
 import { defenseValue } from './strength.ts'
+import { catcherLeadBonus, clutchFactor, eyeBonus, pitchTalentBonus, rangeBonus, starterInningsBonus } from './talent.ts'
 import type { FieldPos, Lineup, Player } from './types.ts'
 
 export type Side = 'home' | 'away'
@@ -18,7 +19,7 @@ export interface GameOptions {
 
 /** Something that happened, for box scores, clues and highlights. */
 export type GameEvent =
-  | { kind: 'pa'; inning: number; half: Side; batter: string; pitcher: string; result: PaResult; runs: number; rbi: number; scoreAfter: Score }
+  | { kind: 'pa'; inning: number; half: Side; batter: string; pitcher: string; result: PaResult; runs: number; rbi: number; scoreAfter: Score; clutch: boolean }
   | { kind: 'caughtStealing'; inning: number; half: Side; catcher: string; runner: string }
   | { kind: 'stolenBase'; inning: number; half: Side; runner: string }
   | { kind: 'assist'; inning: number; half: Side; fielder: string; runner: string }
@@ -51,7 +52,8 @@ export function starterInnings(stamina: number): number {
   return clamp(s.base + (stamina - s.staminaFrom) * s.perStamina, s.min, s.max)
 }
 
-interface Bat { contact: number; power: number; speed: number }
+/** `eye` = 정교한 선구안 walk/strikeout shift (0 without the talent). */
+interface Bat { contact: number; power: number; speed: number; eye?: number }
 interface Pit { velo: number; control: number; breaking: number }
 
 function mentalFactor(p: Player): number {
@@ -60,16 +62,23 @@ function mentalFactor(p: Player): number {
 }
 
 function batOf(p: Player, k: number): Bat {
-  return { contact: p.bat.contact.cur * k, power: p.bat.power.cur * k, speed: p.bat.speed.cur * k }
+  return { contact: p.bat.contact.cur * k, power: p.bat.power.cur * k, speed: p.bat.speed.cur * k, eye: eyeBonus(p) }
 }
-function pitOf(p: Player, k: number): Pit {
-  return { velo: p.pitch.velo.cur * k, control: p.pitch.control.cur * k, breaking: p.pitch.breaking.cur * k }
+/** Pitching as it plays: hidden talents and the catcher's lead added before the clutch factor. */
+function pitOf(p: Player, k: number, lead: number): Pit {
+  const t = pitchTalentBonus(p)
+  return {
+    velo: (p.pitch.velo.cur + t.velo) * k,
+    control: (p.pitch.control.cur + lead) * k,
+    breaking: (p.pitch.breaking.cur + t.breaking + lead) * k,
+  }
 }
 
 /** One plate appearance, exactly the §6.2 formula plus errors on balls in play (§6.3). */
 export function plateAppearance(rng: Rng, b: Bat, p: Pit, dfn: number): PaResult {
-  const walk = PA.walkBase + (50 - p.control) * PA.walkControl
-  const k = Math.max(PA.kMin, PA.kBase + (p.velo - b.contact) * PA.kDiff)
+  const eye = b.eye ?? 0
+  const walk = PA.walkBase + (50 - p.control) * PA.walkControl + eye
+  const k = Math.max(PA.kMin, PA.kBase + (p.velo - b.contact) * PA.kDiff - eye)
   const x = rng.next()
   if (x < walk) return 'BB'
   if (x < walk + k) return 'K'
@@ -92,17 +101,23 @@ interface TeamState {
   defense: number
   catcher: Player | null
   outfielders: Player[]
+  /** 뛰어난 포수 리드 bonus for this team's pitchers. */
+  lead: number
 }
 
 function teamState(l: Lineup): TeamState {
   const byPos = (pos: FieldPos) => l.batters.find((p) => p.position === pos) ?? null
+  const catcher = byPos('C')
+  const fielders = l.batters.filter((p) => p.position !== 'DH' && p.position !== 'P')
   return {
     lineup: l,
     next: 0,
     pitcherIdx: 0,
-    starterLimit: starterInnings(l.ace.pitch.stamina.cur),
-    defense: defenseValue(l.batters),
-    catcher: byPos('C'),
+    // 고무팔 can take a starter one inning past the stamina cap.
+    starterLimit: Math.min(STARTER_INNINGS.max + 1, starterInnings(l.ace.pitch.stamina.cur) + starterInningsBonus(l.ace)),
+    defense: defenseValue(l.batters) + rangeBonus(fielders),
+    catcher,
+    lead: catcherLeadBonus(catcher),
     outfielders: (['LF', 'CF', 'RF'] as const).map(byPos).filter((p): p is Player => p !== null),
   }
 }
@@ -154,8 +169,8 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
         bat.next++
 
         const clutch = opts.official && inning >= CLUTCH.fromInning && Math.abs(score.home - score.away) <= CLUTCH.maxRunDiff
-        const b = batOf(batter, clutch ? mentalFactor(batter) : 1)
-        const p = pitOf(pitcher, clutch ? mentalFactor(pitcher) : 1)
+        const b = batOf(batter, clutch ? clutchFactor(batter, mentalFactor(batter), true) : 1)
+        const p = pitOf(pitcher, clutch ? clutchFactor(pitcher, mentalFactor(pitcher), false) : 1, fld.lead)
 
         // Steal attempt: runner on 1st, 2nd empty (§6.3 arm).
         const r1 = bases[0]
@@ -279,7 +294,7 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
         L.rbi += rbi
         PL.runs += runs
         score[half] += runs
-        events.push({ kind: 'pa', inning, half, batter: batter.id, pitcher: pitcher.id, result: res, runs, rbi, scoreAfter: { ...score } })
+        events.push({ kind: 'pa', inning, half, batter: batter.id, pitcher: pitcher.id, result: res, runs, rbi, scoreAfter: { ...score }, clutch })
 
         // Walk-off.
         if (half === 'home' && inning >= 9 && score.home > score.away) break

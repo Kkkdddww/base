@@ -242,3 +242,40 @@ export const STAT_LABEL = {
   contact: '컨택', power: '파워', defense: '수비', speed: '주루', arm: '어깨',
   velo: '구속', control: '제구', breaking: '변화구', stamina: '체력',
 } as const
+
+// ── 고도화 1단계: hidden talents (talent.ts) ─────────────────
+export const TALENT = {
+  /** Share of players born with exactly one / two talents. The rest have none. */
+  oneChance: 0.35,
+  twoChance: 0.05,
+  /** Chance a talent is one step harder to notice than its base difficulty. */
+  harderChance: 0.3,
+  effect: {
+    fireballVelo: 18,
+    /** Hard stuff is harder to square up too. */
+    fireballBreaking: 4,
+    releaseBreaking: 10,
+    rubberArmInnings: 2,
+    batEye: 0.04,
+    rangeDefense: 12,
+    catcherLead: 5,
+    bigHeart: 0.2,
+    clutch: 0.3,
+  },
+} as const
+
+/** Discovery stages (discovery.ts). Evidence units: one observation that fits a talent ≈ 1. */
+export const DISCOVERY = {
+  /** Evidence to confirm a talent = this × difficulty (1–3). */
+  needPerDifficulty: 4,
+  /** Stage 1 (이상 징후) and 2 (재능 추정) as shares of the evidence needed. */
+  anomalyAt: 0.2,
+  suspectAt: 0.55,
+  /** Chance per evidence unit of looking that a false lead starts (when no false lead is open). */
+  falseLeadChance: 0.06,
+  /** More looking settles a false lead. */
+  falseLeadCloses: 3,
+  /** Units of looking with nothing open before the card says "특별한 점은 아직 보이지 않는다". */
+  nothingSeenAfter: 6,
+  maxNotes: 4,
+} as const

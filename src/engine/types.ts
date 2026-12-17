@@ -1,5 +1,7 @@
 // Core data types (CLAUDE.md §4). Plain data only, so saves are JSON.
 
+import type { Talent } from './talent.ts'
+
 export type BatStat = 'contact' | 'power' | 'defense' | 'speed' | 'arm'
 export type PitchStat = 'velo' | 'control' | 'breaking' | 'stamina'
 export type Stat = BatStat | PitchStat
@@ -62,6 +64,11 @@ export interface Player {
   entry: { overall: number; potential: number; position: Position }
   /** Set when the player moved to the user's school (§7.4). `monthIndex` = the window month. */
   transfer?: { from: string; monthIndex: number }
+  /**
+   * Hidden talents (talent.ts). Real data: works in games even when undiscovered. Never shown
+   * directly; the UI reads discovery.ts. Missing = none (test fixtures).
+   */
+  talents?: Talent[]
   career: Career
 }
 

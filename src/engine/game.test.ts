@@ -123,7 +123,7 @@ describe('game rules', () => {
 
 describe('winning hit and highlights (§6.3)', () => {
   const pa = (half: 'home' | 'away', batter: string, rbi: number, away: number, home: number): GameEvent => ({
-    kind: 'pa', inning: 1, half, batter, pitcher: 'x', result: rbi ? '1B' : 'OUT', runs: rbi, rbi, scoreAfter: { away, home },
+    kind: 'pa', inning: 1, half, batter, pitcher: 'x', result: rbi ? '1B' : 'OUT', runs: rbi, rbi, scoreAfter: { away, home }, clutch: false,
   })
 
   it('winning hit = the RBI that took the final lead', () => {
