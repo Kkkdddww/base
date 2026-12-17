@@ -8,6 +8,7 @@ import { NavCtx, type Nav, type Page, type Tab } from './ui/nav.tsx'
 import { DraftCard } from './ui/screens/DraftCard.tsx'
 import { Freshmen } from './ui/screens/Freshmen.tsx'
 import { Lobby } from './ui/screens/Lobby.tsx'
+import { MonthReportPage } from './ui/screens/MonthReport.tsx'
 import { Office } from './ui/screens/Office.tsx'
 import { PlayerCard } from './ui/screens/PlayerCard.tsx'
 import { Records } from './ui/screens/Records.tsx'
@@ -48,6 +49,13 @@ function RunScreens() {
     back: () => setStack((s) => s.slice(0, -1)),
   }), [tab])
 
+  // 월간 결산 opens by itself after months with games or a draft; quiet months stay a card in 감독실.
+  const [seen, setSeen] = useState(g.lastReports)
+  if (seen !== g.lastReports) {
+    setSeen(g.lastReports)
+    if (g.lastReports.some((r) => r.games.length > 0 || r.draft.length > 0)) setStack([{ kind: 'report' }])
+  }
+
   // New screen → start at the top.
   useEffect(() => { window.scrollTo(0, 0) }, [tab, stack.length])
 
@@ -58,7 +66,8 @@ function RunScreens() {
       {page ? (
         page.kind === 'player' ? <PlayerCard key={page.id} id={page.id} />
           : page.kind === 'draft' ? <DraftCard playerId={page.playerId} />
-            : <Freshmen />
+            : page.kind === 'report' ? <MonthReportPage />
+              : <Freshmen />
       ) : (
         <>
           {tab === 'office' && <Office />}

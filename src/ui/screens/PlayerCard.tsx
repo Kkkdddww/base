@@ -19,6 +19,7 @@ import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer, isOwn } from '../players.ts'
 import { TalentCard } from './TalentCard.tsx'
+import { RecordCard } from '../components/StatTable.tsx'
 
 const ROLE_CHOICES: [PitcherRole, string][] = [['ace', '선발'], ['setup', '필승조'], ['closer', '마무리'], ['pen', '계투']]
 
@@ -138,6 +139,8 @@ export function PlayerCard({ id }: { id: string }) {
           return <StatBar key={k} label={STAT_LABEL[k]} cur={v.cur} cap={v.cap} grade={currentGrade(v.cur)} />
         })}
       </section>
+
+      {(own || p.stats) && <RecordCard p={p} />}
 
       <PersonCard p={p} own={own} />
 

@@ -1,6 +1,7 @@
 // Tournaments of one season (CLAUDE.md §7.3) and their side effects:
 // rank points, draft exposure (§8), official batting lines and highlight counts.
 
+import { addGame, type TeamTotals } from './stats.ts'
 import { EXPOSURE, FATIGUE, RANK_POINTS } from './constants.ts'
 import { highlightCandidates, pickHighlights, simulateGame, type GameEvent, type GameResult, type Highlight } from './game.ts'
 import type { Rng } from './rng.ts'
@@ -41,6 +42,8 @@ export interface TournamentBook {
   userGames: UserGame[]
   /** Highlight candidates of the user's games in the current tournament. */
   userHighlights: Highlight[]
+  /** Every official game this month, both sides (월간 결산 전국 평균). */
+  league?: TeamTotals
 }
 
 // ── Single game with bookkeeping ────────────────────────────
@@ -103,6 +106,10 @@ export function playMatch(
     }
   }
 
+  if (book.league) {
+    addGame(book.league, result, 'home')
+    addGame(book.league, result, 'away')
+  }
   const user = home.school.isUser ? home : away.school.isUser ? away : null
   if (user) {
     const side = user === home ? 'home' : 'away'

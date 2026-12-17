@@ -7,6 +7,7 @@ export type Page =
   | { kind: 'player'; id: string }
   | { kind: 'draft'; playerId: string }
   | { kind: 'freshmen' }
+  | { kind: 'report' }
 
 export interface Nav {
   tab: Tab

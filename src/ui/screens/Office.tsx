@@ -18,6 +18,7 @@ import { betterPosition } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
 import { useNav } from '../nav.tsx'
+import { combine, reportTitle } from '../report.ts'
 
 const SCHOOL_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]
 
@@ -125,59 +126,26 @@ export function Office() {
   )
 }
 
+/** The last month in one card; the full 월간 결산 is a page. */
 function Reports({ reports }: { reports: MonthReport[] }) {
   const nav = useNav()
-  const last = reports[reports.length - 1]
+  const { state } = useRun()
+  const games = reports.flatMap((r) => r.games)
+  const wins = games.filter((x) => x.won).length
+  const c = combine(reports)
+  const lines = reports.flatMap((r) => [...r.lines, ...r.discoveries])
   return (
     <section className="card stack">
-      <h2 className="h2">{reports.length > 1 ? `${reports[0].month}월~${last.month}월 결과` : `${last.month}월 결과`}</h2>
-      {reports.map((r) => (
-        <div key={`${r.runYear}-${r.month}`} className="stack" style={{ gap: 6 }}>
-          {reports.length > 1 && <span className="faint">{r.month}월</span>}
-          {r.lines.map((l, i) => <p key={i} className="report-line">{l}</p>)}
-          {r.games.length > 0 && (
-            <ul className="list-plain" style={{ gap: 4 }}>
-              {r.games.map((gm, i) => (
-                <li key={i} className="game">
-                  <span className="muted">{gm.round} · {gm.opponent}</span>
-                  <span className={`game__result ${gm.won ? 'game__result--win' : ''}`}>{gm.won ? '승' : '패'} {gm.score}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {r.discoveries.length > 0 && (
-            <div className="stack" style={{ gap: 4 }}>
-              <span className="faint">경기에서 본 것</span>
-              {r.discoveries.map((h, i) => <p key={i} className="report-line">{h}</p>)}
-            </div>
-          )}
-          {r.highlights.length > 0 && (
-            <div className="stack" style={{ gap: 4 }}>
-              <span className="faint">하이라이트</span>
-              {r.highlights.map((h, i) => <p key={i} className="report-line">{h}</p>)}
-            </div>
-          )}
-          {r.draft.length > 0 && (
-            <div className="stack" style={{ gap: 4 }}>
-              {r.draft.map((d) => (
-                <button key={d.playerId} type="button" className="row" onClick={() => nav.push({ kind: 'draft', playerId: d.playerId })}>
-                  <span className="row__main">
-                    <span className="row__name">{d.name}</span>
-                    <span className="row__sub">{d.pick !== null ? `${d.round}라운드 전체 ${d.pick}순위` : '미지명 · 대학 진학'}</span>
-                  </span>
-                  <span className="btn-text">카드 보기</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-      {last.clues.length > 0 && (
-        <div className="stack" style={{ gap: 6 }}>
-          <span className="faint">훈련장에서</span>
-          {reports.flatMap((r) => r.clues).slice(-4).map((c, i) => <p key={i} className="scene">{c.text}</p>)}
-        </div>
+      <div className="spread">
+        <h2 className="h2">{reportTitle(reports)}</h2>
+        {games.length > 0 && <Chip tone="plain">{wins}승 {games.length - wins}패</Chip>}
+      </div>
+      {c.first && c.last && c.first.rankBefore !== c.last.rankAfter && (
+        <p className="report-line">전국 {c.first.rankBefore}위 → {c.last.rankAfter}위</p>
       )}
+      {lines.slice(0, 3).map((l, i) => <p key={i} className="report-line">{l}</p>)}
+      {c.growth[0] && <p className="report-line muted">가장 많이 큰 선수: {userSchool(state).players.find((p) => p.id === c.growth[0].id)?.name ?? '-'} +{c.growth[0].gain.toFixed(1)}</p>}
+      <button type="button" className="btn-small" onClick={() => nav.push({ kind: 'report' })}>결산 자세히 보기</button>
     </section>
   )
 }

@@ -2,6 +2,7 @@
 
 import type { Goal } from './morale.ts'
 import type { PersonalityId } from './personality.ts'
+import type { StatLine } from './stats.ts'
 import type { Talent, TalentId } from './talent.ts'
 
 export type BatStat = 'contact' | 'power' | 'defense' | 'speed' | 'arm'
@@ -85,6 +86,8 @@ export interface Player {
   goal?: Goal | null
   /** Goals reached, as card lines ("1학년 · 주전 자리 잡기"). */
   goalsDone?: string[]
+  /** Official-game records by run year (우리 학교 선수만, stats.ts). */
+  stats?: Record<number, StatLine>
   career: Career
 }
 

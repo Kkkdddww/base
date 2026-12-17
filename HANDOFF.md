@@ -24,7 +24,9 @@
 | 고도화 5. 진로·마지막 여름·카드 서사 | 완료 | `3b67d38` |
 | 고도화 6. 작전·투수 교체 방침·에이스 아끼기 | 완료 | `b306fbd` |
 | 고도화 7. 시설·지원금·라이벌·발굴형 학교 | 완료 | `8732db8` 외 |
+| 드래그 라인업 · 필승조 · 선수 기록 · 월간 결산 | 완료 | 이 커밋들 (§17) |
 
+- 드래그·필승조·기록·결산 뒤 테스트 165개, tsc·lint 문제없음. 브라우저에서 타순·지명타자·수비 위치(전향 확인)·필승조 드래그, 4월 결산 자동 표시, 선수 카드 기록 확인.
 - 고도화 4~7 뒤 테스트 154개 (+1 밸런스 시뮬 평소 건너뜀), tsc·lint 문제없음. 브라우저(390×844)에서 감독실 시설·라이벌, 라인업 작전, 선수 카드 성격·면담 확인, 콘솔 오류 없음.
 - 고도화 전 기록: 테스트 92개 통과, `npm run build`·`npm run lint` 문제없음.
 - 브라우저(Playwright, 390×844)에서 로비 → 3년 끝까지 실제로 클릭해 확인. 콘솔 에러 없음, 한 판 약 7.5초(자동 클릭 기준), 새로고침 후 이어하기 정상.
@@ -68,6 +70,8 @@ src/
     morale.ts             사기 월간 변화, 개인 목표, 면담·전향 반응
     career.ts             진로, 마지막 여름, 드래프트까지 남은 달
     facility.ts           시설 5종·지원금·효과
+    lineupEdit.ts         드래그 결과: 자리·지명타자·타순·투수 역할(선발·필승조·마무리·계투)
+    stats.ts              공식전 기록(이벤트에서 집계, 난수 안 씀), 승·패·세이브, 팀 합계, 비율
     balance.sim.test.ts   재능 밸런스 시뮬 (평소 skip, RUN = true로 실행)
     fixtures.ts           테스트용 선수
   analytics/              events.ts(이벤트 목록) · track.ts(전송) · fromReport.ts(월 보고서 → 결과 이벤트) · index.ts
@@ -78,8 +82,9 @@ src/
     storage.ts            localStorage (bm.save, bm.hall)
     format.ts             등급 표시, 잠금 포지션, 조사(을/를)
     shareImage.ts         드래프트 카드 PNG (canvas)
-    screens/              Lobby, Office, Freshmen, Roster, PlayerCard(+TalentCard), Scout, Records, DraftCard
-    components/           Icon(선 아이콘), common(TopBar, GradePair, StatBar, Sheet …)
+    report.ts             월간 결산 합치기(건너뛴 달 묶기)
+    screens/              Lobby, Office, Freshmen, Roster, PlayerCard(+TalentCard), Scout, Records, DraftCard, MonthReport
+    components/           Icon(선 아이콘), common(TopBar, GradePair, StatBar, Sheet …), drag(포인터 드래그), StatTable(기록 표)
   styles/                 tokens.css, base.css, app.css, fonts.css
 supabase/
   migrations/0001_events.sql   events 테이블 + RLS (anon은 insert만)
@@ -104,6 +109,9 @@ public/fonts/             Paperlogy woff2 5종
 | 12-17 | 1~3단계 + 마무리·대타·연투 피로까지 v0.1 | §15 |
 | 12-17 | 4~7단계도 v0.1에 넣음. 성격은 숨은 값에서 파생한 단서(새 수치 없음), 사기·목표·시설은 우리 학교만 | §16 |
 | 12-17 | AI는 에이스 아끼기를 쓰지 않고, 작전은 선수 구성에 맞을 때만 (측정으로 결정) | §16.3 |
+| 12-17 | 선수단은 드래그로 바꾼다(터치는 길게 누르기). 다른 포지션에 놓으면 전향이라 한 번 묻는다 | §17.1 |
+| 12-17 | 필승조 2명(7회 이후 접전, 두 이닝씩). 우리 학교만, 비우면 검증된 계투 그대로 | §17.2 |
+| 12-17 | 월간 결산은 경기·드래프트 있는 달만 자동으로 띄우고, 나머지 달은 감독실 카드. 운 요소(코치·컨디션)는 넣지 않음 — 성장폭 차이가 곧 노력 단서 | §17.4 |
 
 ## 5. 현재 밸런스 (60개 시드 측정, 부록 B-4)
 
