@@ -1,6 +1,7 @@
 // Pro draft (CLAUDE.md §8): every 3rd-year in the country ranked by draft score; top 100 picked.
 
 import { monthAt } from './calendar.ts'
+import { careerPath } from './career.ts'
 import { DRAFT, POSITION_LABEL, SCOUT_INTEREST } from './constants.ts'
 import type { DiscoveryBook } from './discovery.ts'
 import {
@@ -61,6 +62,10 @@ export interface DraftPick {
   shortfall: string | null
   /** Run year of the draft (set when stored in the user's history). */
   runYear?: number
+  /** Where he goes next (고도화 5단계): pro, college, works team, or leaving baseball. */
+  path?: string
+  /** The team's best result that year and whether he played in it (user's history only). */
+  lastSummer?: string
 }
 
 /** Rank every 3rd-year; ties broken by seeded jitter. */
@@ -88,6 +93,7 @@ export function runDraft(rng: Rng, schools: School[]): DraftPick[] {
       finalGrade: currentGrade(score.G),
       conversions: [...p.conversions],
       shortfall: shortfallReason(p),
+      path: careerPath(drafted, currentGrade(score.G), drafted ? Math.floor(i / DRAFT.teams) + 1 : null),
     }
   })
 }
@@ -135,9 +141,11 @@ export function draftStory(pick: DraftPick, p?: Player, book?: DiscoveryBook): s
   const entry = p?.transfer
     ? `${p.transfer.from}에서 전학 온 ${entryPos}, 입학 때 ${pick.entryGrade} · 잠재력 ${pick.entryPotential}`
     : `${entryPos} ${pick.entryGrade}로 입학, 잠재력은 ${pick.entryPotential}`
-  const path = pick.conversions.length > 0
+  let path = pick.conversions.length > 0
     ? `${pick.conversions.map((c) => `${POSITION_LABEL[c.from]}에서 ${POSITION_LABEL[c.to]}`).join(', ')}로 전향`
     : `3년 내내 ${POSITION_LABEL[pick.position]}로 뛰었다`
+  const goal = p?.goalsDone?.at(-1)
+  if (goal) path += ` · "${goal.split(' · ')[1]}" 달성`
   let games = '대회 기록은 많지 않았다'
   if (p) {
     const c = p.career
@@ -147,11 +155,16 @@ export function draftStory(pick: DraftPick, p?: Player, book?: DiscoveryBook): s
     if (c.monthsStarter > 0) parts.push(`주전 ${c.monthsStarter}개월`)
     if (parts.length) games = parts.join(' · ')
   }
+  // Third line: a talent the manager found, else the last summer, else the numbers.
   const talent = p && book ? talentStory(pick, p, book) : null
+  const summer = pick.lastSummer && p?.career.lastSummer !== undefined
+    ? `마지막 여름 ${pick.lastSummer}, ${p.career.lastSummer ? '주전으로 뛰었다' : '벤치에서 지켜봤다'}`
+    : null
   if (talent) games = talent
+  else if (summer) games = summer
   const result = pick.pick !== null
     ? `${pick.round}라운드 전체 ${pick.pick}순위로 프로 지명, 졸업 ${pick.finalGrade}`
-    : `지명받지 못하고 대학 진학, 졸업 ${pick.finalGrade}${pick.shortfall ? ` (${pick.shortfall})` : ''}`
+    : `지명받지 못하고 ${pick.path ?? '대학 진학'}, 졸업 ${pick.finalGrade}${pick.shortfall ? ` (${pick.shortfall})` : ''}`
   return [entry, path, games, result]
 }
 

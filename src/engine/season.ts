@@ -2,6 +2,7 @@
 // The state is plain JSON (plus Player objects) so it can be saved as-is, RNG state included (§2).
 
 import { monthAt } from './calendar.ts'
+import { isLastSummer } from './career.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiEvaluate, aiKnows } from './talent.ts'
@@ -217,7 +218,7 @@ export const MONTH_INFO: Record<Month, { event: string; decision: string | null;
   3: { event: '신입생 입부', decision: '잠재력 확인, 포지션 배치', tournament: null },
   4: { event: '주말리그 개막', decision: '주전 확정', tournament: 'league' },
   5: { event: '주말리그', decision: null, tournament: 'league' },
-  6: { event: '전국대회 예선', decision: '에이스 지정', tournament: 'qualifier' },
+  6: { event: '전국대회 예선', decision: '에이스 지정, 3학년의 마지막 여름 기용', tournament: 'qualifier' },
   7: { event: '전국대회 본선', decision: null, tournament: 'national' },
   8: { event: '여름 훈련', decision: '훈련 방향', tournament: null },
   9: { event: '프로 드래프트', decision: null, tournament: null },
@@ -383,6 +384,15 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
       }
     }
   }
+  // The last summer (고도화 5단계): 3rd-years remember whether they played their last national tournament.
+  if (isLastSummer(month) && book.userGames.length > 0) {
+    for (const p of user.players) {
+      if (p.schoolYear !== 3) continue
+      const played = ourStarters.has(p.id)
+      if (played && p.career.lastSummer !== true && month === 6) addMorale(p, 1)
+      p.career.lastSummer = played || p.career.lastSummer === true
+    }
+  }
   for (const r of report.results) {
     const good = r.result === 'qualified' || r.result === 'champion' || r.result === 'runner_up' || (r.tournament === 'national' && r.result !== 'absent')
     const bad = r.result === 'eliminated' || r.result === 'round1' || r.result === 'round16'
@@ -432,7 +442,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const picks = runDraft(rng, state.schools)
     const mine = picks.filter((d) => d.schoolId === user.id)
     report.draft = mine
-    state.draftHistory.push(...mine.map((d) => ({ ...d, runYear })))
+    const summer = bestResultText(state, runYear) ?? undefined
+    state.draftHistory.push(...mine.map((d) => ({ ...d, runYear, lastSummer: summer })))
     // The 3rd-years' last goals settle as they leave.
     for (const d of mine) {
       const p = user.players.find((x) => x.id === d.playerId)
@@ -453,6 +464,10 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     if (state.closerId && !user.players.some((p) => p.id === state.closerId)) state.closerId = null
     if (state.pinchHitterId && !user.players.some((p) => p.id === state.pinchHitterId)) state.pinchHitterId = null
     state.battingOrder = null
+  }
+  if (month === 11) {
+    const gone = state.draftHistory.filter((d) => d.runYear === runYear && d.pick === null)
+    if (gone.length > 0) report.lines.push(`진로 정리: ${gone.map((d) => `${d.name} ${d.path ?? '대학 진학'}`).join(', ')}`)
   }
   if (month === 12) report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
 

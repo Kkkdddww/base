@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draftStory, runDraft } from './draft.ts'
 import type { DiscoveryBook } from './discovery.ts'
+import { careerPath, monthsLeft } from './career.ts'
 import { bestOtherPotential, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { createRng } from './rng.ts'
 import { dailyCandidates, isGem, laterCandidates, pickByCurrent, pickByPotential, reputationFromRank } from './school.ts'
@@ -384,7 +385,7 @@ describe('draft card story (§10)', () => {
       const lines = draftStory(d, s.alumni.find((p) => p.id === d.playerId))
       expect(lines).toHaveLength(4)
       expect(lines.every((l) => l.length > 5)).toBe(true)
-      expect(lines[3]).toContain(d.pick !== null ? '라운드' : '대학')
+      expect(lines[3]).toContain(d.pick !== null ? '라운드' : '지명받지 못하고')
     }
   })
 })
@@ -404,5 +405,32 @@ describe('draft card talent line (§15)', () => {
     }
     // Run month 2 = 1년차 5월, the draft year (1) is the player's 3rd year.
     expect(draftStory(pick, p, book)[2]).toBe('3학년 5월 독특한 릴리스 발견 → 3학년 7월 실전 검증 → 숙련 3단계')
+  })
+})
+
+describe('graduation and careers (고도화 5단계)', () => {
+  it('every 3rd-year gets a path; the undrafted go by grade', () => {
+    expect(careerPath(true, 'A', 2)).toBe('프로 2라운드 지명')
+    expect(careerPath(false, 'C', null)).toBe('대학 야구부 진학')
+    expect(careerPath(false, 'D', null)).toBe('실업팀 입단 테스트')
+    expect(careerPath(false, 'F', null)).toBe('야구를 내려놓고 대학 진학')
+  })
+
+  it('months left before the draft count down for 3rd-years only', () => {
+    const p = userSchool(newGame(DATE, 3)).players.find((x) => x.schoolYear === 3)!
+    expect(monthsLeft(p, 3)).toBe(7)
+    expect(monthsLeft(p, 9)).toBe(1)
+    expect(monthsLeft(p, 10)).toBe(0)
+  })
+
+  it('the draft card tells the last summer and the path', { timeout: 30_000 }, () => {
+    const s = newGame(DATE, 31)
+    playTo(s, 7)
+    for (const d of s.draftHistory) {
+      expect(d.path).toBeTruthy()
+      const lines = draftStory(d, s.alumni.find((p) => p.id === d.playerId), s.discovery)
+      expect(lines).toHaveLength(4)
+      if (d.pick === null) expect(lines[3]).toContain(d.path!)
+    }
   })
 })

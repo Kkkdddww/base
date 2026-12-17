@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
 import { POSITION_LABEL, STAT_LABEL, TRANSFER } from '../../engine/constants.ts'
 import { adaptationMonths, recommendedFocus } from '../../engine/growth.ts'
+import { isLastSummer, monthsLeft } from '../../engine/career.ts'
 import { goalText, wantsTalk } from '../../engine/morale.ts'
 import { moraleLabel, moraleOf, PERSONALITIES } from '../../engine/personality.ts'
 import { currentGrade, potentialGrade, potentialsByPosition } from '../../engine/player.ts'
@@ -83,6 +84,7 @@ export function PlayerCard({ id }: { id: string }) {
         {p.adaptation && <Chip tone="warn">{POSITION_LABEL[p.adaptation.to]} 적응 {p.adaptation.elapsed}/{p.adaptation.months}개월</Chip>}
         {p.transfer && <Chip tone="plain">{p.transfer.from}에서 전학</Chip>}
         {p.transfer && !isEligible(s, p) && <Chip tone="danger">출전 정지 {p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월</Chip>}
+        {own && monthsLeft(p, month) > 0 && <Chip tone={isLastSummer(month) ? 'warn' : 'plain'}>{isLastSummer(month) ? '마지막 여름 · ' : ''}드래프트까지 {monthsLeft(p, month)}개월</Chip>}
         {pinned && <Chip>주전 고정</Chip>}
         {ace && <Chip>에이스</Chip>}
       </div>

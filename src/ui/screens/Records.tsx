@@ -27,7 +27,7 @@ export function Records() {
           <button key={d.playerId} type="button" className="row" onClick={() => nav.push({ kind: 'draft', playerId: d.playerId })}>
             <span className="row__main">
               <span className="row__name">{d.name}</span>
-              <span className="row__sub">입학 {d.entryGrade} › 졸업 {d.finalGrade}</span>
+              <span className="row__sub">입학 {d.entryGrade} › 졸업 {d.finalGrade}{d.pick === null && d.path ? ` · ${d.path}` : ''}</span>
             </span>
             <span className={d.pick !== null ? 'btn-text' : 'muted'}>{d.pick !== null ? `${d.round}라운드` : '미지명'}</span>
           </button>

@@ -100,6 +100,8 @@ export interface Career {
   /** Official-game batting, for the "대회 타율" clue. */
   officialAb: number
   officialH: number
+  /** 3rd-years: started (true) or sat (false) in the last summer's tournaments (고도화 5단계). */
+  lastSummer?: boolean
 }
 
 /** A team as it takes the field for one game (CLAUDE.md §6). */

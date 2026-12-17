@@ -76,6 +76,9 @@ export function Office() {
           {info.tournament && <Chip tone="warn">대회</Chip>}
         </div>
         {info.decision && <p className="p muted">결정할 것: {info.decision}</p>}
+        {month === 6 && user.players.some((p) => p.schoolYear === 3) && (
+          <p className="p faint">3학년에게는 마지막 여름이다. 세우면 사기와 드래프트 노출이 오르고, 1·2학년을 세우면 그들이 더 빨리 큰다.</p>
+        )}
         <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트·면담에 쓴다. 다음 달이면 사라진다.</p>
         {pendingFreshmen ? (
           <>
