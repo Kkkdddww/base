@@ -28,7 +28,7 @@ export interface ObservationState {
   points: number
   /** `${playerId}:${kind}` done this month (each kind once per player per month). */
   done: string[]
-  /** Manual looks per player in the current school year (diminishing returns). */
+  /** Manual looks in the current school year, by player id (all kinds) and `${id}:${kind}` (diminishing returns). */
   looks: Record<string, number>
   lookYear: number
   /** Plain facts learned per player (shown on the card), newest last. */
@@ -87,6 +87,12 @@ const ANALYSIS_EXTRA: Partial<Record<TalentId, number>> = { release: 1.4, batEye
 const hiddenByRole = (id: TalentId, p: Player) =>
   (id === 'fireball' && p.position !== 'P') || (id === 'catcherLead' && p.position !== 'C')
 
+/** What a role-locked talent looks like from outside: it says where to test, never what it is. */
+const LOCKED_HINT: Partial<Record<TalentId, string>> = {
+  fireball: '송구가 유난히 묵직하다. 마운드에 세워 보면 어떨까',
+  catcherLead: '투수들이 유독 이 선수 말을 잘 따른다. 포수 자리에 앉혀 보면 어떨까',
+}
+
 function testWeight(id: TalentId, pos: FieldPos | 'P', p: Player): number {
   if (pos === 'P') return id === 'fireball' ? 1.6 : id === 'rubberArm' || id === 'release' ? 0.6 : 0
   if (id === 'catcherLead') return pos === 'C' ? 1.6 : 0
@@ -105,8 +111,11 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
   if (kind === 'positionTest' && (!testPos || testPos === p.position)) throw new Error('choose another position to test')
   o.points -= OBSERVATION_COST[kind]
   o.done.push(`${p.id}:${kind}`)
-  const looks = o.looks[p.id] ?? 0
-  o.looks[p.id] = looks + 1
+  // Repeating the same kind of look fades; a different angle (a test, an analysis) is fresh.
+  const key = `${p.id}:${kind}`
+  const looks = o.looks[key] ?? 0
+  o.looks[key] = looks + 1
+  o.looks[p.id] = (o.looks[p.id] ?? 0) + 1
   const fade = OBSERVATION.repeatFade ** looks
   const rng = createRng(deriveSeed(ctx.runSeed, hashString(`${p.id}:${kind}:${ctx.monthIndex}`)))
   const amount = OBSERVATION.amount[kind]
@@ -117,12 +126,13 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
   // Evidence for each real talent, weighted by how well this look sees it.
   let sawSomething = false
   ;(p.talents ?? []).forEach((t, i) => {
+    const locked = kind !== 'positionTest' && hiddenByRole(t.id, p)
     const w = kind === 'positionTest'
       ? testWeight(t.id, testPos!, p)
-      : hiddenByRole(t.id, p) ? 0 : AREA_WEIGHT[kind](p)[TALENTS[t.id].area] * (kind === 'analysis' ? ANALYSIS_EXTRA[t.id] ?? 1 : 1)
+      : locked ? TALENT.lockedHintWeight : AREA_WEIGHT[kind](p)[TALENTS[t.id].area] * (kind === 'analysis' ? ANALYSIS_EXTRA[t.id] ?? 1 : 1)
     if (w <= 0) return
     const ev = amount * w * fade * uniform(rng, 0.7, 1.3)
-    const c = addEvidence(ctx.book, p, i, ev, note(LOOK_NOTE[kind](t.id, testPos)))
+    const c = addEvidence(ctx.book, p, i, ev, note(LOOK_NOTE[kind](t.id, testPos)), locked ? LOCKED_HINT[t.id] : undefined)
     sawSomething = true
     if (c) changes.push(c)
   })

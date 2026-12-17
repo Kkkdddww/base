@@ -29,8 +29,9 @@ describe('observation points', () => {
     expect(c.obs.points).toBe(OBSERVATION.pointsPerMonth - 1)
     expect(canObserve(c.obs, p.id, 'training')).toBe(false)
     observe(c, p, 'analysis')
-    expect(c.obs.points).toBe(0)
-    expect(() => observe(c, withTalent('range', {}, 'x'), 'training')).toThrow()
+    expect(c.obs.points).toBe(OBSERVATION.pointsPerMonth - 3)
+    while (c.obs.points > 0) observe(c, withTalent('range', {}, `x${c.obs.points}`), 'training')
+    expect(() => observe(c, withTalent('range', {}, 'last'), 'training')).toThrow()
     refreshObservation(c.obs, 1, 1)
     expect(c.obs.points).toBe(OBSERVATION.pointsPerMonth)
     expect(canObserve(c.obs, p.id, 'training')).toBe(true)
@@ -60,10 +61,14 @@ describe('evidence follows what the player actually does', () => {
     refreshObservation(c.obs, 1, 1)
     observe(c, fielder, 'training')
     observe(c, fielder, 'analysis')
-    expect(progress(c, fielder)).toBe(0)
+    // From outside its role it only grows to a hint that says where to look.
+    const hinted = talentView(c.book, fielder).leads[0]
+    expect(hinted?.stage ?? 0).toBeLessThanOrEqual(1)
+    if (hinted) expect(hinted.title).toContain('마운드')
+    const before = progress(c, fielder)
     refreshObservation(c.obs, 2, 1)
     observe(c, fielder, 'positionTest', 'P')
-    expect(progress(c, fielder)).toBeGreaterThan(0.5) // third look this year: already faded
+    expect(progress(c, fielder)).toBeGreaterThan(before + 1)
   })
 
   it('포수 리드 shows only behind the plate', () => {
@@ -71,10 +76,11 @@ describe('evidence follows what the player actually does', () => {
     const p = withTalent('catcherLead', { position: '3B' })
     observe(c, p, 'training')
     observe(c, p, 'positionTest', 'SS')
-    expect(progress(c, p)).toBe(0)
+    expect(talentView(c.book, p).leads[0]?.stage ?? 0).toBeLessThanOrEqual(1)
+    const before = progress(c, p)
     refreshObservation(c.obs, 1, 1)
     observe(c, p, 'positionTest', 'C')
-    expect(progress(c, p)).toBeGreaterThan(1)
+    expect(progress(c, p)).toBeGreaterThan(before + 1)
   })
 
   it('a player without talents still gives a plain fact every look', () => {
@@ -126,9 +132,13 @@ describe('season integration', () => {
     let found = 0
     while (!s.finished) {
       if (s.freshmanCandidates) chooseFreshmen(s, pickByPotential(s.freshmanCandidates))
-      // Spend the month's points on the least-watched players.
-      const players = [...userSchool(s).players].sort((a, b) => (s.observation.looks[a.id] ?? 0) - (s.observation.looks[b.id] ?? 0))
-      for (const p of players) if (s.observation.points >= 1 && !s.observation.done.includes(`${p.id}:training`)) observePlayer(s, p.id, 'training')
+      // Follow open leads with an analysis, otherwise watch the least-watched players.
+      const open = (id: string) => (s.discovery[id]?.leads ?? []).some((l) => !l.closed && l.stage >= 1 && l.stage < 3)
+      const players = [...userSchool(s).players].sort((a, b) => Number(open(b.id)) - Number(open(a.id)) || (s.observation.looks[a.id] ?? 0) - (s.observation.looks[b.id] ?? 0))
+      for (const p of players) {
+        if (s.observation.points >= 2 && open(p.id) && !s.observation.done.includes(`${p.id}:analysis`)) observePlayer(s, p.id, 'analysis')
+        else if (s.observation.points >= 1 && !s.observation.done.includes(`${p.id}:training`)) observePlayer(s, p.id, 'training')
+      }
       advanceMonth(s)
     }
     for (const p of [...userSchool(s).players, ...s.alumni]) {

@@ -3,7 +3,7 @@
 // The UI never reads `Player.talents`: it reads `talentView` (discovery.ts) only.
 
 import { TALENT } from './constants.ts'
-import { createRng, hashString, pick, type Rng } from './rng.ts'
+import { createRng, hashString, type Rng } from './rng.ts'
 import type { Player, Position } from './types.ts'
 
 export type TalentId =
@@ -47,11 +47,11 @@ export const TALENTS: Record<TalentId, TalentDef> = {
 
 export const TALENT_IDS = Object.keys(TALENTS) as TalentId[]
 
-const eligible = (role: Position | 'P'): TalentId[] =>
-  TALENT_IDS.filter((id) => {
-    const r = TALENTS[id].role
-    return r === 'any' || (r === 'P' ? role === 'P' : role !== 'P')
-  })
+/** Birth weight of each talent by role (P0: tuned by simulation so no talent floods the pool). */
+const weightFor = (id: TalentId, role: Position | 'P'): number => {
+  const w = TALENT.birthWeight[id]
+  return role === 'P' ? w.P : role === 'C' && id === 'catcherLead' ? w.bat * 2 : w.bat
+}
 
 /**
  * Talents for a new player. Seeded by the player's id, not the main stream, so adding talents
@@ -61,12 +61,13 @@ export function rollTalents(id: string, role: Position | 'P'): Talent[] {
   const rng = createRng(hashString(`talent:${id}`))
   const x = rng.next()
   const count = x < TALENT.twoChance ? 2 : x < TALENT.twoChance + TALENT.oneChance ? 1 : 0
-  const pool = eligible(role)
   const out: Talent[] = []
   for (let i = 0; i < count; i++) {
-    const left = pool.filter((t) => !out.some((o) => o.id === t))
+    const left = TALENT_IDS.filter((t) => weightFor(t, role) > 0 && !out.some((o) => o.id === t))
     if (left.length === 0) break
-    out.push(makeTalent(rng, pick(rng, left)))
+    let r = rng.next() * left.reduce((a, t) => a + weightFor(t, role), 0)
+    const chosen = left.find((t) => (r -= weightFor(t, role)) < 0) ?? left[left.length - 1]
+    out.push(makeTalent(rng, chosen))
   }
   return out
 }

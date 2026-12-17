@@ -246,12 +246,25 @@ export const STAT_LABEL = {
 // ── 고도화 1단계: hidden talents (talent.ts) ─────────────────
 export const TALENT = {
   /** Share of players born with exactly one / two talents. The rest have none. */
-  oneChance: 0.35,
-  twoChance: 0.05,
+  oneChance: 0.2,
+  twoChance: 0.03,
   /** Chance a talent is one step harder to notice than its base difficulty. */
   harderChance: 0.3,
   /** Effect multiplier at mastery 1 / 2 / 3. */
   levelMult: [1, 1.4, 1.8],
+  /** Relative birth weight by role (P = pitchers, bat = everyone else; catchers double 포수 리드). */
+  birthWeight: {
+    fireball: { P: 1.4, bat: 0.3 },
+    release: { P: 1, bat: 0 },
+    rubberArm: { P: 1, bat: 0 },
+    bigHeart: { P: 0.7, bat: 0.5 },
+    batEye: { P: 0, bat: 1 },
+    range: { P: 0, bat: 1 },
+    clutch: { P: 0, bat: 1 },
+    catcherLead: { P: 0, bat: 0.6 },
+  },
+  /** Evidence a role-locked talent shows outside its role: enough for an anomaly hint, no further. */
+  lockedHintWeight: 0.35,
   effect: {
     /** 강속구: strikeout chance added at or above the velocity threshold, and the little below it. */
     fireballThreshold: 62,
@@ -283,7 +296,7 @@ export const TALENT = {
 /** Discovery stages (discovery.ts). Evidence units: one observation that fits a talent ≈ 1. */
 export const DISCOVERY = {
   /** Evidence to confirm a talent = this × difficulty (1–3). */
-  needPerDifficulty: 4,
+  needPerDifficulty: 3,
   /** Stage 1 (이상 징후) and 2 (재능 추정) as shares of the evidence needed. */
   anomalyAt: 0.2,
   suspectAt: 0.55,
@@ -319,7 +332,7 @@ export const ROLES = {
 
 /** Observation economy (observation.ts). */
 export const OBSERVATION = {
-  pointsPerMonth: 3,
+  pointsPerMonth: 4,
   /** Evidence per look before area weights. */
   amount: { training: 1, analysis: 1.8, positionTest: 1.2 },
   /** Each further look at the same player in a school year counts this much of the last. */

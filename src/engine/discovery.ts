@@ -30,6 +30,8 @@ export interface Lead {
   provenAt?: number
   /** False lead that turned out to be nothing. */
   closed?: boolean
+  /** Stage-1 text that points at a position test (role-locked talents seen from outside). */
+  hint?: string
   /** What the manager saw, oldest first ("1년차 5월 · 접전 타석에서 …"). Kept short. */
   notes: string[]
 }
@@ -78,7 +80,7 @@ function pushNote(lead: Lead, note: string | undefined) {
  * that fits this talent ≈ 1). Returns the stage change, if any.
  */
 export function addEvidence(
-  book: DiscoveryBook, p: Player, talentIndex: number, amount: number, note?: string,
+  book: DiscoveryBook, p: Player, talentIndex: number, amount: number, note?: string, hint?: string,
 ): StageChange | null {
   const t = p.talents?.[talentIndex]
   if (!t || amount <= 0) return null
@@ -89,7 +91,15 @@ export function addEvidence(
     e.leads.push(lead)
   }
   const before = lead.stage
-  lead.progress += amount
+  if (hint) {
+    // Seen from outside its role: grows to an anomaly that says where to look, never further.
+    const cap = needed(t.difficulty) * DISCOVERY.anomalyAt
+    if (lead.progress >= cap) return null
+    lead.progress = Math.min(cap, lead.progress + amount)
+    lead.hint = hint
+  } else {
+    lead.progress += amount
+  }
   if (before < 3) lead.stage = stageFor(lead.progress, needed(t.difficulty))
   if (lead.stage >= 1) pushNote(lead, note)
   if (lead.stage === before) return null
@@ -154,7 +164,7 @@ export const ANOMALY: Record<TalentArea, string> = {
 
 function changeText(p: Player, lead: Lead): string {
   const t = lead.talent >= 0 ? p.talents?.[lead.talent] : undefined
-  if (lead.stage === 1 || !t) return `${p.name}: ${ANOMALY[lead.area]}`
+  if (lead.stage === 1 || !t) return `${p.name}: ${lead.hint ?? ANOMALY[lead.area]}`
   if (lead.stage === 2) return `${p.name}: ${candidates(t.id, lead.decoy).join(' 또는 ')}일지도 모른다`
   if (lead.stage === 3) return `${p.name}: 재능 발견 — ${TALENTS[t.id].name}`
   return `${p.name}: ${TALENTS[t.id].name}, 실전에서 증명했다`
@@ -201,7 +211,7 @@ export function talentView(book: DiscoveryBook, p: Player): TalentView {
     leads.push({
       stage: l.closed ? 0 : l.stage,
       stageLabel: l.closed ? '우연' : STAGE_LABEL[l.stage],
-      title: l.stage >= 3 && t ? TALENTS[t.id].name : l.stage === 2 && t ? candidates(t.id, l.decoy).join(' 또는 ') : ANOMALY[l.area],
+      title: l.stage >= 3 && t ? TALENTS[t.id].name : l.stage === 2 && t ? candidates(t.id, l.decoy).join(' 또는 ') : l.hint ?? ANOMALY[l.area],
       effect: l.stage >= 3 && t ? TALENTS[t.id].effect : null,
       talentId: l.stage >= 3 && t ? t.id : null,
       notes: [...l.notes],
