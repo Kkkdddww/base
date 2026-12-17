@@ -104,6 +104,14 @@ export interface Career {
   lastSummer?: boolean
 }
 
+/** Policies set before a game (고도화 6단계). Missing = 'swing' + 'normal', the validated §6 game. */
+export interface Tactics {
+  /** 강공 / 번트 작전 / 도루 적극. */
+  offense: 'swing' | 'smallBall' | 'running'
+  /** 투수 운용: 선발을 길게 / 보통 / 빨리 바꾼다. */
+  pitching: 'long' | 'normal' | 'quick'
+}
+
 /** A team as it takes the field for one game (CLAUDE.md §6). */
 export interface Lineup {
   /** Batting order 1–9. Each player's `position` is where they field (one of them is 'DH'). */
@@ -118,4 +126,5 @@ export interface Lineup {
   pinchHitter?: Player
   /** The ace's tournament fatigue 0–1 going into this game. */
   aceFatigue?: number
+  tactics?: Tactics
 }

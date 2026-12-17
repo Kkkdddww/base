@@ -28,7 +28,7 @@ import {
   finishLeague, makeLeagueGroups, playFall, playLeagueRounds, playNational, playQualifier, userHighlights,
   TOURNAMENT_NAME, type Entry, type LeagueGroup, type TournamentBook, type TournamentId,
 } from './tournament.ts'
-import type { FieldPos, Lineup, Month, Player, Position, SchoolYear } from './types.ts'
+import type { FieldPos, Lineup, Month, Player, Position, SchoolYear, Tactics } from './types.ts'
 
 export const SAVE_VERSION = 3
 export const RUN_MONTHS = 36
@@ -88,6 +88,10 @@ export interface GameState {
   pinchHitterId: string | null
   /** User's batting order by player id. null = recommended order. */
   battingOrder: string[] | null
+  /** Game policies (고도화 6단계). */
+  tactics: Tactics
+  /** 에이스 아끼기: the next-best pitcher starts knockout rounds before the semifinal. */
+  saveAce: boolean
   league: LeagueGroup[] | null
   /** Top 4 of each league group, by group name. */
   leagueQualified: Record<string, string[]>
@@ -269,6 +273,8 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     closerId: null,
     pinchHitterId: null,
     battingOrder: null,
+    tactics: { offense: 'swing', pitching: 'normal' },
+    saveAce: false,
     league: null,
     leagueQualified: {},
     qualifierFinalists: {},
@@ -291,18 +297,31 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
 // ── Lineups ─────────────────────────────────────────────────
 
 export function lineupFor(state: GameState, s: School): Lineup {
-  if (!s.isUser) return assignRoles(autoLineup(s.players), s.players, aiKnows)
+  if (!s.isUser) return { ...assignRoles(autoLineup(s.players), s.players, aiKnows), tactics: schoolTactics(s) }
   const eligible = s.players.filter((p) => isEligible(state, p))
   const l = assignRoles(
     autoLineup(eligible, state.aceId ?? undefined, state.pinnedStarters), eligible,
     (p) => knownTalents(state.discovery, p), state.closerId, state.pinchHitterId,
   )
+  l.tactics = state.tactics
   if (state.battingOrder) {
     const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
     if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
   }
   return l
 }
+
+/** AI schools play to their color (고도화 6·7단계): 발야구 runs, 수비 야구 bunts, 투수 왕국 lets its starter go long. */
+export function schoolTactics(s: School): Tactics {
+  switch (s.color) {
+    case 'running': return { offense: 'running', pitching: 'normal' }
+    case 'defense': return { offense: 'smallBall', pitching: 'normal' }
+    case 'pitching': return { offense: 'swing', pitching: 'long' }
+    default: return { offense: 'swing', pitching: 'normal' }
+  }
+}
+/** Deep staffs save their ace for the semifinal and final. */
+const AI_SAVES_ACE: readonly string[] = ['elite', 'strong']
 
 // ── Ranking (§7.3) ──────────────────────────────────────────
 
@@ -349,7 +368,9 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
 
   // ② Games.
   const lineups = new Map(state.schools.map((s) => [s.id, lineupFor(state, s)]))
-  const entries = new Map<string, Entry>(state.schools.map((s) => [s.id, { school: s, lineup: lineups.get(s.id)! }]))
+  const entries = new Map<string, Entry>(state.schools.map((s) => [s.id, {
+    school: s, lineup: lineups.get(s.id)!, saveAce: s.isUser ? state.saveAce : AI_SAVES_ACE.includes(s.tier),
+  }]))
   const book: TournamentBook = { points: state.points, userGames: [], userHighlights: [] }
   const tournament = MONTH_INFO[month].tournament
   if (tournament) playTournamentMonth(state, rng, book, entries, month, runYear, report)

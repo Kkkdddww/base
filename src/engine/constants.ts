@@ -424,3 +424,18 @@ export const CAREER = {
   /** Months of the last summer (§7.2: 3rd-years' last national tournament). */
   lastSummer: [6, 7],
 } as const
+
+/**
+ * Game tactics (고도화 6단계). The manager doesn't play the game (§1); he sets a policy before it.
+ * The defaults ('swing' + 'normal') are exactly the validated §6 simulation.
+ */
+export const TACTICS = {
+  /** 도루 적극: attempt chance (speed − speedFrom) / divisor instead of §6.3's (speed − 55) / 200. */
+  running: { speedFrom: 40, divisor: 100 },
+  /** 번트 작전: from this inning, within this many runs, nobody out, runner on 1st/2nd (3rd empty), the weakest bats sacrifice. */
+  bunt: { fromInning: 7, maxRunDiff: 1, bottomBats: 4, success: 0.8, beatOutPerSpeed: 1 / 400 },
+  /** 투수 운용: starter's innings limit shift. */
+  starterShift: { long: 1, normal: 0, quick: -1.5 },
+  starterMaxLong: 9,
+  starterMinQuick: 4,
+} as const

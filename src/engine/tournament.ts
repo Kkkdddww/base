@@ -18,6 +18,8 @@ export interface Entry {
   lineup: Lineup
   /** Starters' fatigue within a knockout tournament, by pitcher id. Weekend league games start fresh. */
   fatigue?: Record<string, number>
+  /** 에이스 아끼기 (고도화 6단계): knockout rounds before the semifinal start the next-best pitcher. */
+  saveAce?: boolean
 }
 
 export interface UserGame {
@@ -54,12 +56,20 @@ function isHighlightEvent(e: GameEvent, playerId: string): boolean {
 }
 
 export function playMatch(
-  rng: Rng, book: TournamentBook, t: TournamentId, round: string, home: Entry, away: Entry,
+  rng: Rng, book: TournamentBook, t: TournamentId, round: string, home: Entry, away: Entry, early = false,
 ): { winner: Entry; loser: Entry; result: GameResult } {
   const tired = t !== 'league'
+  // Saving the ace: the next-best pitcher starts the early knockout rounds, the ace waits in the pen.
+  const starting = (e: Entry): Lineup => {
+    const l = e.lineup
+    if (!(tired && early && e.saveAce && l.bullpen.length > 0)) return l
+    return { ...l, ace: l.bullpen[0], bullpen: [l.ace, ...l.bullpen.slice(1)] }
+  }
+  const lineups = new Map<Entry, Lineup>([[home, starting(home)], [away, starting(away)]])
   const withFatigue = (e: Entry): Lineup => {
-    const f = tired ? e.fatigue?.[e.lineup.ace.id] ?? 0 : 0
-    return f > 0 ? { ...e.lineup, aceFatigue: f } : e.lineup
+    const l = lineups.get(e)!
+    const f = tired ? e.fatigue?.[l.ace.id] ?? 0 : 0
+    return f > 0 ? { ...l, aceFatigue: f } : l
   }
   const result = simulateGame(rng, withFatigue(home), withFatigue(away), { official: true })
   if (tired) {
@@ -67,7 +77,7 @@ export function playMatch(
     for (const e of [home, away]) {
       const f = (e.fatigue ??= {})
       for (const id of Object.keys(f)) f[id] *= FATIGUE.carry
-      const ace = e.lineup.ace
+      const ace = lineups.get(e)!.ace
       const outs = result.pitching[ace.id]?.outs ?? 0
       f[ace.id] = Math.min(1, (f[ace.id] ?? 0) + (outs / 27) * FATIGUE.perGame * fatigueGain(ace))
     }
@@ -228,7 +238,7 @@ export function knockout(rng: Rng, book: TournamentBook, t: TournamentId, bracke
   for (let r = 0; r < rounds; r++) {
     const next: Entry[] = []
     for (let i = 0; i < alive.length; i += 2) {
-      const { winner, loser } = playMatch(rng, book, t, `${label} ${names[r] ?? `${r + 1}회전`}`, alive[i], alive[i + 1])
+      const { winner, loser } = playMatch(rng, book, t, `${label} ${names[r] ?? `${r + 1}회전`}`, alive[i], alive[i + 1], r < rounds - 2)
       wins[winner.school.id]++
       reached[winner.school.id] = r + 1
       next.push(winner)

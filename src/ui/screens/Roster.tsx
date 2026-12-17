@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { POSITION_LABEL, POSITION_SHORT } from '../../engine/constants.ts'
 import { isEligible, lineupFor, userSchool } from '../../engine/season.ts'
 import { startersOf } from '../../engine/school.ts'
-import type { FieldPos, Player } from '../../engine/types.ts'
+import type { FieldPos, Player, Tactics } from '../../engine/types.ts'
 import { Chip, GradeBadge, PlayerRow } from '../components/common.tsx'
 import { Icon } from '../components/Icon.tsx'
 import { betterPosition, gradeNow } from '../format.ts'
@@ -116,6 +116,8 @@ function Lineup() {
         </ol>
       </section>
 
+      <TacticsCard />
+
       <section className="card">
         <h2 className="h2">투수</h2>
         {pitchers.map((p) => (
@@ -133,6 +135,49 @@ function Lineup() {
         </section>
       )}
     </>
+  )
+}
+
+const OFFENSE: { v: Tactics['offense']; label: string; note: string }[] = [
+  { v: 'swing', label: '강공', note: '치게 둔다.' },
+  { v: 'smallBall', label: '번트 작전', note: '7회 이후 1점 차 안팎, 무사에 주자가 있으면 약한 타자가 번트를 댄다. 발이 빠르면 내야안타도 난다.' },
+  { v: 'running', label: '도루 적극', note: '1루 주자가 자주 뛴다. 발 빠른 팀이면 득점이 늘고, 느린 팀이면 주자만 잃는다.' },
+]
+const PITCHING: { v: Tactics['pitching']; label: string; note: string }[] = [
+  { v: 'long', label: '선발을 길게', note: '선발이 한 이닝 더 던진다. 에이스가 불펜보다 강할 때. 대회에서는 더 지친다.' },
+  { v: 'normal', label: '보통', note: '선발은 체력만큼 던진다.' },
+  { v: 'quick', label: '빨리 바꾼다', note: '선발을 한 이닝 반 일찍 내린다. 불펜이 선발보다 강할 때.' },
+]
+
+/** 작전 (고도화 6단계): policies set before games. The manager doesn't play the game (§1). */
+function TacticsCard() {
+  const g = useRun()
+  const t = g.state.tactics
+  const set = (next: Partial<Tactics>) => g.act((st) => { st.tactics = { ...st.tactics, ...next } }, 'tactics')
+  return (
+    <section className="card stack">
+      <h2 className="h2">작전</h2>
+      <span className="faint">공격</span>
+      <div className="toggle-chips">
+        {OFFENSE.map((o) => (
+          <button key={o.v} type="button" className={`btn-small ${t.offense === o.v ? 'btn-small--on' : ''}`} aria-pressed={t.offense === o.v} onClick={() => set({ offense: o.v })}>{o.label}</button>
+        ))}
+      </div>
+      <p className="p faint">{OFFENSE.find((o) => o.v === t.offense)!.note}</p>
+      <span className="faint">투수 교체</span>
+      <div className="toggle-chips">
+        {PITCHING.map((o) => (
+          <button key={o.v} type="button" className={`btn-small ${t.pitching === o.v ? 'btn-small--on' : ''}`} aria-pressed={t.pitching === o.v} onClick={() => set({ pitching: o.v })}>{o.label}</button>
+        ))}
+      </div>
+      <p className="p faint">{PITCHING.find((o) => o.v === t.pitching)!.note}</p>
+      <span className="faint">토너먼트 에이스 운용</span>
+      <div className="toggle-chips">
+        <button type="button" className={`btn-small ${!g.state.saveAce ? 'btn-small--on' : ''}`} aria-pressed={!g.state.saveAce} onClick={() => g.act((st) => { st.saveAce = false }, 'ace')}>매 경기 투입</button>
+        <button type="button" className={`btn-small ${g.state.saveAce ? 'btn-small--on' : ''}`} aria-pressed={g.state.saveAce} onClick={() => g.act((st) => { st.saveAce = true }, 'ace')}>4강까지 아끼기</button>
+      </div>
+      <p className="p faint">예선·본선·가을 대회에서 4강 전까지 두 번째 투수가 선발로 나가고, 에이스는 지치지 않은 채 4강과 결승을 맡는다.</p>
+    </section>
   )
 }
 

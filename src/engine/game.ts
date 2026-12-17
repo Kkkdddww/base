@@ -1,7 +1,7 @@
 // Plate-appearance game simulation and highlights (CLAUDE.md §6.2, §6.3).
 
 import {
-  ASSIST, CLUTCH, COMPLETE_GAME_MAX_RUNS, ERROR, FATIGUE, MAX_INNINGS, PA, ROLES, STARTER_INNINGS, STEAL,
+  ASSIST, CLUTCH, COMPLETE_GAME_MAX_RUNS, ERROR, FATIGUE, MAX_INNINGS, PA, ROLES, STARTER_INNINGS, STEAL, TACTICS,
 } from './constants.ts'
 import { clamp, mentalTier } from './player.ts'
 import type { Rng } from './rng.ts'
@@ -27,6 +27,7 @@ export type GameEvent =
   | { kind: 'error'; inning: number; half: Side; fielder: string; runs: number }
   | { kind: 'pinchHit'; inning: number; half: Side; batter: string; replaced: string }
   | { kind: 'closer'; inning: number; half: Side; pitcher: string }
+  | { kind: 'bunt'; inning: number; half: Side; batter: string; success: boolean }
 
 /** Runs by side. `away` bats first (top), `home` second (bottom). */
 export interface Score { away: number; home: number }
@@ -115,6 +116,9 @@ interface TeamState {
   /** Pinch hitter still on the bench, and who he may replace. */
   pinch: Player | null
   pinchTargets: Set<string>
+  /** 번트 작전: who bunts (the weakest bats); empty without the tactic. */
+  bunters: Set<string>
+  running: boolean
 }
 
 function teamState(l: Lineup): TeamState {
@@ -123,19 +127,27 @@ function teamState(l: Lineup): TeamState {
   const fielders = l.batters.filter((p) => p.position !== 'DH' && p.position !== 'P')
   const fatigue = l.aceFatigue ?? 0
   const limit = starterInnings(l.ace.pitch.stamina.cur)
-  const bottom = [...l.batters].sort((a, b) => battingValue(a) - battingValue(b)).slice(0, ROLES.pinchBottom)
+  const byBat = [...l.batters].sort((a, b) => battingValue(a) - battingValue(b))
+  const bottom = byBat.slice(0, ROLES.pinchBottom)
+  const t = l.tactics
+  const shift = t ? TACTICS.starterShift[t.pitching] : 0
+  const tired = fatigue > 0 ? Math.max(FATIGUE.minInnings, limit - fatigue * FATIGUE.inningsLost) : limit
+  const starterLimit = shift > 0 ? Math.min(TACTICS.starterMaxLong, tired + shift)
+    : shift < 0 ? Math.max(Math.min(tired, TACTICS.starterMinQuick), tired + shift) : tired
   return {
     lineup: l,
     order: [...l.batters],
     next: 0,
     pitcherIdx: 0,
-    starterLimit: fatigue > 0 ? Math.max(FATIGUE.minInnings, limit - fatigue * FATIGUE.inningsLost) : limit,
+    starterLimit,
     defense: defenseValue(l.batters) + rangeBonus(fielders),
     catcher,
     aceFactor: 1 - FATIGUE.statLoss * fatigue,
     faced: {},
     pinch: l.pinchHitter ?? null,
     pinchTargets: new Set(bottom.map((p) => p.id)),
+    bunters: new Set(t?.offense === 'smallBall' ? byBat.slice(0, TACTICS.bunt.bottomBats).map((p) => p.id) : []),
+    running: t?.offense === 'running',
     outfielders: (['LF', 'CF', 'RF'] as const).map(byPos).filter((p): p is Player => p !== null),
   }
 }
@@ -224,7 +236,9 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
         // Steal attempt: runner on 1st, 2nd empty (§6.3 arm).
         const r1 = bases[0]
         if (r1 && !bases[1] && outs < 2) {
-          const attempt = (r1.bat.speed.cur - STEAL.speedFrom) / STEAL.attemptDivisor
+          const attempt = bat.running
+            ? (r1.bat.speed.cur - TACTICS.running.speedFrom) / TACTICS.running.divisor
+            : (r1.bat.speed.cur - STEAL.speedFrom) / STEAL.attemptDivisor
           if (attempt > 0 && rng.next() < attempt) {
             const arm = fld.catcher?.bat.arm.cur ?? 50
             const success = clamp(STEAL.successBase + (r1.bat.speed.cur - arm) * STEAL.successPerPoint, STEAL.successMin, STEAL.successMax)
@@ -243,6 +257,28 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
               }
             }
           }
+        }
+
+        // 번트 작전: a weak bat gives himself up to move the runners (nobody out, close game, 3rd empty).
+        if (bat.bunters.has(batter.id) && outs === 0 && (bases[0] || bases[1]) && !bases[2]
+          && inning >= TACTICS.bunt.fromInning && Math.abs(score.home - score.away) <= TACTICS.bunt.maxRunDiff) {
+          const success = rng.next() < TACTICS.bunt.success
+          // A good bunt by a quick runner is sometimes beaten out for a hit.
+          const safe = success && rng.next() < batter.bat.speed.cur * TACTICS.bunt.beatOutPerSpeed
+          line(batter.id).pa++
+          if (!safe) {
+            pline(pitcher.id).outs++
+            outs++
+          }
+          if (success) {
+            bases[2] = bases[1]
+            bases[1] = bases[0]
+          } else if (bases[1]) {
+            bases[1] = bases[0] // lead runner thrown out at 3rd
+          }
+          bases[0] = success && !safe ? null : batter
+          events.push({ kind: 'bunt', inning, half, batter: batter.id, success })
+          continue
         }
 
         const res = plateAppearance(rng, b, p, fld.defense)
