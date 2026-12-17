@@ -153,7 +153,7 @@ public/fonts/             Paperlogy woff2 5종
 
 - [ ] 게임 이름 반영
 - [ ] Supabase 프로젝트에서 `supabase/migrations/0001_events.sql` 실행, 배포 환경에 `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY` 설정 (사용자 작업)
-- [ ] 배포 설정 (Pages면 `vite.config.ts`의 `base` 경로 필요)
+- [x] 배포 설정: `base: './'` + `.github/workflows/deploy.yml` (main에 푸시하면 GitHub Pages로 배포, 저장소 설정에서 Pages 소스를 "GitHub Actions"로 한 번 켜야 함)
 - [ ] 실제 휴대폰 확인: iOS Safari·Android Chrome에서 저장 용량, 공유 시트(이미지 공유), 폰트 로딩
 - [ ] Paperlogy 라이선스 확인 — 원본 저장소에 라이선스 파일이 없었다 (눈누 배포 조건 확인 필요)
 - [ ] 배포 후 `supabase/metrics.sql`로 첫날 데이터 확인 (이벤트가 실제로 들어오는지)
