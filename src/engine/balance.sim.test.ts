@@ -13,7 +13,7 @@ import { pickByCurrent, pickByPotential } from './school.ts'
 import { teamStrength } from './strength.ts'
 
 const TOT: Record<string, number[]> = {}
-function run(seed: number, smart: boolean) {
+function run(seed: number, smart: boolean, drill = true) {
   const s = newGame(20261217, seed)
   let holders = 0, str3 = 0
   while (!s.finished) {
@@ -30,7 +30,7 @@ function run(seed: number, smart: boolean) {
       for (const p of own) {
         p.focus = recommendedFocus(p)
         // Drill a discovered talent when one can be drilled.
-        p.talentFocus = (p.talents ?? []).map((t) => t.id).find((id) => trainingBlock(s.discovery, p, id) === null) ?? null
+        p.talentFocus = drill ? (p.talents ?? []).map((t) => t.id).find((id) => trainingBlock(s.discovery, p, id) === null) ?? null : null
         if ((month === 3 || month === 12) && p.position !== 'P') {
           const b = bestOtherPotential(p)
           if (b.pos !== 'P' && b.value >= currentPotential(p) + 6) changePosition(p, b.pos, month)
@@ -62,7 +62,8 @@ function run(seed: number, smart: boolean) {
     }
   }
   const best3 = bestResultText(s, 3) ?? ''
-  return { holders, found, str3, nat: best3.includes('본선') || best3.includes('우승') ? 1 : 0, champ: best3 === '전국대회 우승' ? 1 : 0 }
+  const drafted = s.draftHistory.filter((d) => d.pick !== null).length
+  return { drafted, holders, found, str3, nat: best3.includes('본선') || best3.includes('우승') ? 1 : 0, champ: best3 === '전국대회 우승' ? 1 : 0 }
 }
 
 it.skipIf(!RUN)('talent balance simulation', () => {
@@ -70,10 +71,10 @@ it.skipIf(!RUN)('talent balance simulation', () => {
   const T = TALENT as unknown as { oneChance: number; twoChance: number }
   for (const [one, two] of [[0.2, 0.03]]) {
     T.oneChance = one; T.twoChance = two
-    for (const smart of [true, false]) {
-      const rs = Array.from({ length: 60 }, (_, i) => run(1000 + i, smart))
+    for (const [smart, drill] of [[true, true], [false, false]] as const) {
+      const rs = Array.from({ length: 60 }, (_, i) => run(1000 + i, smart, drill))
       const avg = (k: keyof typeof rs[0]) => rs.reduce((a, r) => a + r[k], 0) / rs.length
-      out.push(`${one + two} ${smart ? 'smart' : 'naive'} holders ${avg('holders').toFixed(1)} found/run ${avg('found').toFixed(1)} str3 ${avg('str3').toFixed(1)} nat ${(avg('nat') * 100).toFixed(0)}% champ ${(avg('champ') * 100).toFixed(0)}%`)
+      out.push(`${one + two} ${smart ? (drill ? 'smart+drill' : 'smart') : 'naive'} drafted ${avg('drafted').toFixed(1)} holders ${avg('holders').toFixed(1)} found/run ${avg('found').toFixed(1)} str3 ${avg('str3').toFixed(1)} nat ${(avg('nat') * 100).toFixed(0)}% champ ${(avg('champ') * 100).toFixed(0)}%`)
     }
   }
   throw new Error('\n' + out.join('\n') + '\n' + JSON.stringify(TOT))

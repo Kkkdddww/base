@@ -11,7 +11,7 @@
 import { MASTERY } from './constants.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { TALENTS, type Talent, type TalentId } from './talent.ts'
-import type { Player, Stat } from './types.ts'
+import { BAT_STATS, PITCH_STATS, type Player, type Stat } from './types.ts'
 
 /** The stat each drill works on; null = no drill, experience only. */
 export const TRAINING_STAT: Record<TalentId, Stat | null> = {
@@ -48,11 +48,31 @@ export function trainingBlock(book: DiscoveryBook, p: Player, id: TalentId): str
 
 export const levelOf = (p: Player, id: TalentId): number => p.talents?.find((t) => t.id === id)?.level ?? 0
 
-/** Growth focus this month: the drill's stat while specialized training is on, else the player's own. */
-export function trainingFocus(book: DiscoveryBook, p: Player): readonly Stat[] | undefined {
+/** Stats close to each drill: they keep normal speed (×1.0) instead of the small unrelated cost. */
+export const RELATED_STATS: Record<TalentId, readonly Stat[]> = {
+  fireball: ['stamina'],
+  release: ['control'],
+  rubberArm: ['velo'],
+  batEye: ['power'],
+  range: ['speed'],
+  catcherLead: ['defense'],
+  clutch: [],
+  bigHeart: [],
+}
+
+/**
+ * Growth multipliers this month while specialized training is on (§15.5): the drilled stat ×1.5,
+ * related stats ×1.0, everything else ×0.85. It takes the place of the training focus (never
+ * stacked with it). Undefined = no drill this month, the player's own focus applies.
+ */
+export function trainingMultipliers(book: DiscoveryBook, p: Player): Partial<Record<Stat, number>> | undefined {
   const id = p.talentFocus
   if (!id || trainingBlock(book, p, id)) return undefined
-  return [TRAINING_STAT[id]!]
+  const out: Partial<Record<Stat, number>> = {}
+  for (const k of [...BAT_STATS, ...PITCH_STATS]) out[k] = MASTERY.unrelated
+  for (const k of RELATED_STATS[id]) out[k] = MASTERY.related
+  out[TRAINING_STAT[id]!] = MASTERY.drilled
+  return out
 }
 
 export interface LevelUp { playerId: string; talent: TalentId; level: number; text: string }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DISCOVERY, TALENT } from './constants.ts'
+import { AI_SCOUTING, DISCOVERY, TALENT } from './constants.ts'
 import { addEvidence, knownTalents, needed, noteLooked, proveTalent, talentView, type DiscoveryBook } from './discovery.ts'
 import { makeLineup, makePlayer } from './fixtures.ts'
 import { simulateGame } from './game.ts'
@@ -7,7 +7,7 @@ import { generatePlayer } from './player.ts'
 import { createRng } from './rng.ts'
 import { dailyCandidates } from './school.ts'
 import {
-  aiKnows, catcherLeadBonus, clutchFactor, fatigueGain, fireballK, rangeBonus, releaseHitShift, rollTalents, TALENTS, type TalentId,
+  aiEvaluate, aiKnows, catcherLeadBonus, clutchFactor, fatigueGain, fireballK, rangeBonus, releaseHitShift, rollTalents, TALENTS, type TalentId,
 } from './talent.ts'
 import type { Lineup, Player } from './types.ts'
 
@@ -180,14 +180,38 @@ describe('talents are conditional and change decisions (재능 설계 2판)', ()
     expect(clutchFactor(c, 1, false)).toBe(1)
   })
 
-  it('AI schools know talents of their 2nd/3rd-years, not freshmen or transfers', () => {
+  it('AI schools recognize talents in yearly evaluations, harder ones and role-locked ones later', () => {
+    let easy = 0
+    let hard = 0
+    let locked = 0
+    for (let i = 0; i < 2000; i++) {
+      const a = makePlayer({ position: 'P' })
+      a.id = `e${i}`
+      a.talents = [{ id: 'fireball', difficulty: 1, level: 1, train: 0 }]
+      aiEvaluate(a, 'mid', 1)
+      if (aiKnows(a).length) easy++
+      const b = makePlayer({ position: 'P' })
+      b.id = `h${i}`
+      b.talents = [{ id: 'bigHeart', difficulty: 3, level: 1, train: 0 }]
+      aiEvaluate(b, 'mid', 1)
+      if (aiKnows(b).length) hard++
+      const c = makePlayer({ position: 'RF' })
+      c.id = `l${i}`
+      c.talents = [{ id: 'fireball', difficulty: 1, level: 1, train: 0 }]
+      aiEvaluate(c, 'mid', 1)
+      if (aiKnows(c).length) locked++
+    }
+    expect(easy / 2000).toBeCloseTo(AI_SCOUTING.base.mid, 1)
+    expect(hard).toBeLessThan(easy * 0.75)
+    expect(locked).toBeLessThan(easy * 0.4)
+    // Known stays known; a fresh player knows nothing.
     const p = makePlayer()
-    p.talents = talent('clutch')
+    p.talents = [{ id: 'clutch', difficulty: 1, level: 1, train: 0 }]
     expect(aiKnows(p)).toEqual([])
-    p.schoolYear = 2
+    for (let y = 1; y < 30 && !aiKnows(p).length; y++) aiEvaluate(p, 'elite', y)
     expect(aiKnows(p)).toEqual(['clutch'])
-    p.transfer = { from: 'x', monthIndex: 0 }
-    expect(aiKnows(p)).toEqual([])
+    aiEvaluate(p, 'elite', 99)
+    expect(aiKnows(p)).toEqual(['clutch'])
   })
 })
 

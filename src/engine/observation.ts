@@ -16,7 +16,7 @@ import { addEvidence, dated, noteLooked, proveTalent, type DiscoveryBook, type S
 import type { GameEvent } from './game.ts'
 import { createRng, deriveSeed, hashString, pick, uniform } from './rng.ts'
 import { addExperience, type LevelUp } from './mastery.ts'
-import { TALENTS, type TalentArea, type TalentId } from './talent.ts'
+import { roleLocked, TALENTS, type TalentArea, type TalentId } from './talent.ts'
 import type { FieldPos, Lineup, Month, Player, Position } from './types.ts'
 
 export type ObservationKind = 'training' | 'analysis' | 'positionTest'
@@ -84,10 +84,6 @@ const AREA_WEIGHT: Record<'training' | 'analysis', (p: Player) => Record<TalentA
 /** Subtle talents a careful analysis catches better. */
 const ANALYSIS_EXTRA: Partial<Record<TalentId, number>> = { release: 1.4, batEye: 1.4 }
 
-/** Talents that cannot show where the player now plays: 강속구 off the mound, 포수 리드 out of the mask. */
-const hiddenByRole = (id: TalentId, p: Player) =>
-  (id === 'fireball' && p.position !== 'P') || (id === 'catcherLead' && p.position !== 'C')
-
 /** What a role-locked talent looks like from outside: it says where to test, never what it is. */
 const LOCKED_HINT: Partial<Record<TalentId, string>> = {
   fireball: '송구가 유난히 묵직하다. 마운드에 세워 보면 어떨까',
@@ -113,11 +109,14 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
   o.points -= OBSERVATION_COST[kind]
   o.done.push(`${p.id}:${kind}`)
   // Repeating the same kind of look fades; a different angle (a test, an analysis) is fresh.
+  // Also any earlier look at the same player fades a little, so piling every kind of look on one
+  // player each month is not the best use of points.
   const key = `${p.id}:${kind}`
   const looks = o.looks[key] ?? 0
+  const anyLooks = o.looks[p.id] ?? 0
   o.looks[key] = looks + 1
-  o.looks[p.id] = (o.looks[p.id] ?? 0) + 1
-  const fade = OBSERVATION.repeatFade ** looks
+  o.looks[p.id] = anyLooks + 1
+  const fade = OBSERVATION.repeatFade ** looks * OBSERVATION.playerFade ** anyLooks
   const rng = createRng(deriveSeed(ctx.runSeed, hashString(`${p.id}:${kind}:${ctx.monthIndex}`)))
   const amount = OBSERVATION.amount[kind]
   const note = (text: string) => dated(ctx.runYear, ctx.month, text)
@@ -126,7 +125,7 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
 
   // Evidence for each real talent, weighted by how well this look sees it.
   ;(p.talents ?? []).forEach((t, i) => {
-    const locked = kind !== 'positionTest' && hiddenByRole(t.id, p)
+    const locked = kind !== 'positionTest' && roleLocked(t.id, p)
     const w = kind === 'positionTest'
       ? testWeight(t.id, testPos!, p)
       : locked ? TALENT.lockedHintWeight : AREA_WEIGHT[kind](p)[TALENTS[t.id].area] * (kind === 'analysis' ? ANALYSIS_EXTRA[t.id] ?? 1 : 1)

@@ -296,7 +296,7 @@ export const TALENT = {
 /** Discovery stages (discovery.ts). Evidence units: one observation that fits a talent ≈ 1. */
 export const DISCOVERY = {
   /** Evidence to confirm a talent = this × difficulty (1–3). */
-  needPerDifficulty: 3,
+  needPerDifficulty: 2.5,
   /** Stage 1 (이상 징후) and 2 (재능 추정) as shares of the evidence needed. */
   anomalyAt: 0.2,
   suspectAt: 0.55,
@@ -332,11 +332,14 @@ export const ROLES = {
 
 /** Observation economy (observation.ts). */
 export const OBSERVATION = {
-  pointsPerMonth: 4,
+  /** Base points a month, no carry-over (analysis room +1 comes with facilities, step 7). */
+  pointsPerMonth: 3,
   /** Evidence per look before area weights. */
   amount: { training: 1, analysis: 1.8, positionTest: 1.2 },
-  /** Each further look at the same player in a school year counts this much of the last. */
+  /** Each further look of the same kind at the same player in a school year counts this much of the last. */
   repeatFade: 0.7,
+  /** And each earlier look of any kind at that player this school year, this much. */
+  playerFade: 0.85,
   maxFacts: 4,
   /** Free evidence from official games. */
   game: {
@@ -353,5 +356,21 @@ export const OBSERVATION = {
   },
 } as const
 
+/** AI schools' yearly player evaluation at the end of February (§15.3). */
+export const AI_SCOUTING = {
+  /** Chance per unrecognized talent per evaluation, by school tier. */
+  base: { elite: 0.6, strong: 0.5, mid: 0.4, weak: 0.3 },
+  /** × by talent difficulty 1 / 2 / 3. */
+  difficulty: [1, 0.8, 0.6],
+  /** × for a talent that can't show in the player's role (강속구 off the mound, 포수 리드 out of the mask). */
+  roleLocked: 0.3,
+} as const
+
 /** Talent mastery (mastery.ts): months of specialized training / close-game experience per level. */
-export const MASTERY = { monthsPerLevel: 4 } as const
+export const MASTERY = {
+  monthsPerLevel: 4,
+  /** Specialized training growth multipliers: drilled stat / related stats / everything else. */
+  drilled: 1.5,
+  related: 1.0,
+  unrelated: 0.85,
+} as const

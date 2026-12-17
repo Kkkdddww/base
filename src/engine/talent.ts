@@ -2,7 +2,7 @@
 // games whether or not anyone has noticed it. What the manager knows lives apart, in discovery.ts.
 // The UI never reads `Player.talents`: it reads `talentView` (discovery.ts) only.
 
-import { TALENT } from './constants.ts'
+import { AI_SCOUTING, TALENT } from './constants.ts'
 import { createRng, hashString, type Rng } from './rng.ts'
 import type { Player, Position } from './types.ts'
 
@@ -155,11 +155,24 @@ export function clutchFactor(p: Player, mentalFactor: number, batting: boolean):
   return f
 }
 
-// ── Who knows what (P0: AI schools use talents too) ─────────
+// ── Who knows what (§15.3: AI schools use talents too) ───────
+
+/** What an AI school knows about its player: what its yearly evaluations have recognized. */
+export const aiKnows = (p: Player): TalentId[] => p.aiKnown ?? []
+
+/** Talents that can't show in the player's current role. */
+export const roleLocked = (id: TalentId, p: Player): boolean =>
+  (id === 'fireball' && p.position !== 'P') || (id === 'catcherLead' && p.position !== 'C')
 
 /**
- * AI schools see their own players' talents once they have been around a year: 2nd/3rd-years who
- * did not just transfer. Freshmen and transfers are the manager's window to get there first.
+ * An AI school's yearly evaluation of one player (end of February). Each unrecognized talent is
+ * noticed with a chance by school tier and difficulty, lower when the role hides it. Seeded by
+ * player, talent and year, so it does not touch the main random stream. Once known, always known.
  */
-export const aiKnows = (p: Player): TalentId[] =>
-  p.schoolYear >= 2 && !p.transfer ? (p.talents ?? []).map((t) => t.id) : []
+export function aiEvaluate(p: Player, tier: keyof typeof AI_SCOUTING.base, year: number): void {
+  for (const t of p.talents ?? []) {
+    if (p.aiKnown?.includes(t.id)) continue
+    const chance = AI_SCOUTING.base[tier] * AI_SCOUTING.difficulty[t.difficulty - 1] * (roleLocked(t.id, p) ? AI_SCOUTING.roleLocked : 1)
+    if (createRng(hashString(`ai:${p.id}:${t.id}:${year}`)).next() < chance) (p.aiKnown ??= []).push(t.id)
+  }
+}

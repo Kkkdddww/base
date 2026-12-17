@@ -69,6 +69,8 @@ export interface Player {
    * directly; the UI reads discovery.ts. Missing = none (test fixtures).
    */
   talents?: Talent[]
+  /** Talents this player's AI school has recognized in its yearly evaluation (§15.3). */
+  aiKnown?: TalentId[]
   /** Specialized training on a discovered talent (mastery.ts). Missing/null = none. */
   talentFocus?: TalentId | null
   /** Catchers: months spent as a battery with each pitcher (포수 리드 synergy). */

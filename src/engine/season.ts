@@ -4,8 +4,8 @@
 import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
-import { aiKnows } from './talent.ts'
-import { tickTraining, trainingFocus } from './mastery.ts'
+import { aiEvaluate, aiKnows } from './talent.ts'
+import { tickTraining, trainingMultipliers } from './mastery.ts'
 import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
@@ -208,6 +208,10 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
   const schools = createSchools(runSeed, [...existing, ...best], ageGrow)
   userOf(schools).players = existing
   // Aging AI rosters used the growth function, which logs careers; start everyone clean.
+  // Upperclassmen of AI schools have been through earlier yearly evaluations (years 0, -1).
+  for (const s of schools) if (!s.isUser) for (const p of s.players) {
+    for (let y = 1; y < p.schoolYear; y++) aiEvaluate(p, s.tier, 1 - y)
+  }
   for (const s of schools) for (const p of s.players) {
     p.career.monthsStarter = 0
     p.career.monthsBench = 0
@@ -347,7 +351,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const starters = startersOf(l)
     if (l.closer) starters.add(l.closer.id)
     for (const p of s.players) {
-      applyMonthlyGrowth(p, { month, starter: starters.has(p.id), focus: s.isUser ? trainingFocus(state.discovery, p) : undefined })
+      applyMonthlyGrowth(p, { month, starter: starters.has(p.id), statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined })
       if (s.isUser) {
         const up = tickTraining(state.discovery, p)
         if (up) report.discoveries.push(up.text)
@@ -393,6 +397,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   }
   // End of February: next school year begins. AI freshmen join now; the user's wait for a choice.
   if (month === 2 && !state.finished) {
+    // AI schools evaluate their players before the year turns over (§15.3).
+    for (const s of state.schools) if (!s.isUser) for (const p of s.players) aiEvaluate(p, s.tier, runYear)
     for (const s of state.schools) {
       for (const p of s.players) p.schoolYear = Math.min(3, p.schoolYear + 1) as SchoolYear
       if (!s.isUser) s.players.push(...aiFreshmen(rng, s))

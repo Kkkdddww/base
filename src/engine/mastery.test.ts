@@ -3,7 +3,7 @@ import { MASTERY, TALENT } from './constants.ts'
 import { addEvidence, needed, proveTalent, type DiscoveryBook } from './discovery.ts'
 import { makePlayer } from './fixtures.ts'
 import { applyMonthlyGrowth } from './growth.ts'
-import { addExperience, tickTraining, trainingBlock, trainingFocus } from './mastery.ts'
+import { addExperience, tickTraining, trainingBlock, trainingMultipliers } from './mastery.ts'
 import { fireballK } from './talent.ts'
 import type { Player } from './types.ts'
 
@@ -18,6 +18,17 @@ function pitcher(discovered: boolean): { p: Player; book: DiscoveryBook } {
 }
 
 describe('specialized training (3단계)', () => {
+  it('drilled ×1.5, related ×1.0, unrelated ×0.85, replacing the training focus', () => {
+    const { p, book } = pitcher(true)
+    p.talentFocus = 'fireball'
+    const m = trainingMultipliers(book, p)!
+    expect(m.velo).toBe(MASTERY.drilled)
+    expect(m.stamina).toBe(MASTERY.related)
+    expect(m.control).toBe(MASTERY.unrelated)
+    p.talentFocus = null
+    expect(trainingMultipliers(book, p)).toBeUndefined()
+  })
+
   it('only a discovered talent can be drilled; 클러치 has no drill', () => {
     const hidden = pitcher(false)
     expect(trainingBlock(hidden.book, hidden.p, 'fireball')).not.toBeNull()
@@ -36,8 +47,8 @@ describe('specialized training (3단계)', () => {
     const twin = structuredClone(p)
     twin.talentFocus = null
     for (let i = 0; i < 40; i++) {
-      applyMonthlyGrowth(p, { month: 5, starter: true, focus: trainingFocus(book, p) })
-      applyMonthlyGrowth(twin, { month: 5, starter: true, focus: trainingFocus(book, twin) })
+      applyMonthlyGrowth(p, { month: 5, starter: true, statMultipliers: trainingMultipliers(book, p) })
+      applyMonthlyGrowth(twin, { month: 5, starter: true, statMultipliers: trainingMultipliers(book, twin) })
       if (i === 5) expect(p.pitch.velo.cur).toBeGreaterThan(twin.pitch.velo.cur + 1)
     }
     expect(p.pitch.velo.cur).toBeLessThanOrEqual(p.pitch.velo.cap)

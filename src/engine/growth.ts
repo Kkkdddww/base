@@ -16,6 +16,11 @@ export interface GrowthContext {
   focus?: readonly Stat[]
   /** Spent the season as cleanup hitter (§6.4). Not used in v0.1. */
   cleanup?: boolean
+  /**
+   * Per-stat multipliers that replace the training focus this month (specialized talent training,
+   * §15.5). Stats not listed use 1.0. Multiplies the monthly step only: targets and caps stay.
+   */
+  statMultipliers?: Partial<Record<Stat, number>>
 }
 
 const has = (list: readonly number[], m: number) => list.includes(m)
@@ -58,7 +63,8 @@ export function applyMonthlyGrowth(p: Player, ctx: GrowthContext): Partial<Recor
   const grow = <K extends Stat>(keys: readonly K[], values: Record<K, StatValue>) => {
     for (const k of keys) {
       const s = values[k]
-      const next = grownValue(s, r, base * focusModifier(k, ctx.focus ?? p.focus))
+      const perStat = ctx.statMultipliers ? ctx.statMultipliers[k] ?? 1 : focusModifier(k, ctx.focus ?? p.focus)
+      const next = grownValue(s, r, base * perStat)
       gains[k] = next - s.cur
       s.cur = next
     }
