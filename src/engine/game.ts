@@ -6,6 +6,7 @@ import {
 import { clamp, mentalTier } from './player.ts'
 import type { Rng } from './rng.ts'
 import { battingValue, defenseValue } from './strength.ts'
+import { personalClutch } from './personality.ts'
 import { catcherLeadBonus, clutchFactor, eyeBonus, eyeTire, fireballK, rangeBonus, releaseHitShift } from './talent.ts'
 import type { FieldPos, Lineup, Player } from './types.ts'
 
@@ -214,8 +215,8 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
 
         const faced = fld.faced[pitcher.id] ?? 0
         fld.faced[pitcher.id] = faced + 1
-        const pk = (clutch ? clutchFactor(pitcher, mentalFactor(pitcher), false) : 1) * (pitcher === fld.lineup.ace ? fld.aceFactor : 1)
-        const b = batOf(batter, clutch ? clutchFactor(batter, mentalFactor(batter), true) : 1)
+        const pk = (clutch ? clutchFactor(pitcher, mentalFactor(pitcher), false) * personalClutch(pitcher) : 1) * (pitcher === fld.lineup.ace ? fld.aceFactor : 1)
+        const b = batOf(batter, clutch ? clutchFactor(batter, mentalFactor(batter), true) * personalClutch(batter) : 1)
         const p = pitOf(pitcher, pk, catcherLeadBonus(fld.catcher, pitcher), faced)
         // 선구안 wears the starter down.
         if (fld.pitcherIdx === 0) fld.starterLimit -= eyeTire(batter)

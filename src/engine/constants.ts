@@ -374,3 +374,53 @@ export const MASTERY = {
   related: 1.0,
   unrelated: 0.85,
 } as const
+
+/**
+ * Personality, morale and personal goals (고도화 4단계, personality.ts). Personality is a visible
+ * label drawn from the hidden mental/effort with a seeded roll: a clue, never the answer (§9).
+ */
+export const PERSONALITY = {
+  /** Base weight of every personality, then + per point beyond the threshold. */
+  base: 3,
+  weight: {
+    hardWorker: { effortFrom: 50, perPoint: 1 },
+    competitor: { mentalFrom: 45, perPoint: 0.6, flat: 6 },
+    leader: { mentalFrom: 55, perPoint: 1 },
+    shy: { mentalBelow: 55, perPoint: 0.7 },
+    genius: { potentialFrom: 62, perPoint: 1.2, lowEffortBelow: 50, lowEffortPerPoint: 0.3 },
+    fragile: { mentalBelow: 42, perPoint: 1.2 },
+  },
+  /** 승부욕: official close-and-late at-bats. */
+  competitorClutch: 0.05,
+  /** 천재형: observation evidence multiplier (talents show readily). */
+  geniusEvidence: 1.25,
+} as const
+
+/** Morale −3…+3 (user's school only; AI players stay at 0). */
+export const MORALE = {
+  min: -3,
+  max: 3,
+  /** Growth × (1 + growthPerStep × morale). */
+  growthPerStep: 0.04,
+  /** Official close-and-late play × (1 + clutchPerStep × morale). */
+  clutchPerStep: 0.03,
+  /** Goal achieved: morale and effort (effort raises realization, §4.6). */
+  goalMorale: 2,
+  goalEffort: 3,
+  goalFailMorale: -1,
+  /** Talk (면담): observation points spent, morale gained. */
+  talkCost: 1,
+  talkMorale: 1,
+  /** Players at or below this morale ask for a talk (감독실 "챙겨야 할 선수", 불만 badge). */
+  complainAt: -2,
+} as const
+
+/** Graduation and career paths (고도화 5단계, career.ts). */
+export const CAREER = {
+  /** Undrafted: final grade index (S=0 … F=6) at or better than this goes to a college team. */
+  collegeGradeMax: 3,
+  /** … at or better than this tries out for a works team; worse leaves baseball for school. */
+  worksGradeMax: 4,
+  /** Months of the last summer (§7.2: 3rd-years' last national tournament). */
+  lastSummer: [6, 7],
+} as const

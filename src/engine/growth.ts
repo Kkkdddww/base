@@ -21,6 +21,8 @@ export interface GrowthContext {
    * §15.5). Stats not listed use 1.0. Multiplies the monthly step only: targets and caps stay.
    */
   statMultipliers?: Partial<Record<Stat, number>>
+  /** Extra multiplier on every stat (morale, facilities). Default 1. */
+  extra?: number
 }
 
 const has = (list: readonly number[], m: number) => list.includes(m)
@@ -33,6 +35,7 @@ export function baseModifier(p: Player, ctx: GrowthContext): number {
   k *= ctx.starter ? GROWTH.starter : GROWTH.bench
   if (p.twoWay) k *= GROWTH.twoWay
   if (ctx.cleanup) k *= GROWTH.cleanup
+  if (ctx.extra !== undefined) k *= ctx.extra
   return k
 }
 

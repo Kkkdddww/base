@@ -1,5 +1,6 @@
 // Small shared pieces: top bar, grade badges, stat bars, sheets, player rows.
 
+import { PERSONALITIES } from '../../engine/personality.ts'
 import type { ReactNode } from 'react'
 import { POSITION_LABEL } from '../../engine/constants.ts'
 import type { Grade, Player } from '../../engine/types.ts'
@@ -69,7 +70,7 @@ export function PlayerRow({ p, onClick, right, sub }: { p: Player; onClick?: () 
       <span className="row__main">
         <span className="row__name">{p.name}</span>
         <span className="row__sub">
-          {p.schoolYear}학년 · {POSITION_LABEL[p.position]}
+          {p.schoolYear}학년 · {POSITION_LABEL[p.position]}{p.personality ? ` · ${PERSONALITIES[p.personality].name}` : ''}
           {sub}
         </span>
       </span>

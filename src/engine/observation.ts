@@ -11,7 +11,7 @@
 // so looking at a player with no talent is never wasted.
 
 import { SCENES } from './clues.ts'
-import { CLUTCH, OBSERVATION, POSITION_GROUP, TALENT } from './constants.ts'
+import { CLUTCH, OBSERVATION, PERSONALITY, POSITION_GROUP, TALENT } from './constants.ts'
 import { addEvidence, dated, noteLooked, proveTalent, type DiscoveryBook, type StageChange } from './discovery.ts'
 import type { GameEvent } from './game.ts'
 import { createRng, deriveSeed, hashString, pick, uniform } from './rng.ts'
@@ -118,7 +118,8 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
   o.looks[p.id] = anyLooks + 1
   const fade = OBSERVATION.repeatFade ** looks * OBSERVATION.playerFade ** anyLooks
   const rng = createRng(deriveSeed(ctx.runSeed, hashString(`${p.id}:${kind}:${ctx.monthIndex}`)))
-  const amount = OBSERVATION.amount[kind]
+  // 천재형: what he has shows readily.
+  const amount = OBSERVATION.amount[kind] * (p.personality === 'genius' ? PERSONALITY.geniusEvidence : 1)
   const note = (text: string) => dated(ctx.runYear, ctx.month, text)
   const lines: string[] = []
   const changes: StageChange[] = []

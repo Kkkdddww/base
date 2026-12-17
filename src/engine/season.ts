@@ -9,9 +9,13 @@ import { tickTraining, trainingMultipliers } from './mastery.ts'
 import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
-import { RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
+import { MORALE, RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
+import {
+  checkStandingGoals, chooseGoal, conversionMorale, failGoal, monthlyMorale, reachGoal, tournamentMorale,
+} from './morale.ts'
+import { addMorale, moraleGrowth } from './personality.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
-import { applyMonthlyGrowth } from './growth.ts'
+import { applyMonthlyGrowth, changePosition } from './growth.ts'
 import { currentOverall, currentPotential } from './player.ts'
 import { createRng, deriveSeed, shuffle } from './rng.ts'
 import {
@@ -23,9 +27,9 @@ import {
   finishLeague, makeLeagueGroups, playFall, playLeagueRounds, playNational, playQualifier, userHighlights,
   TOURNAMENT_NAME, type Entry, type LeagueGroup, type TournamentBook, type TournamentId,
 } from './tournament.ts'
-import type { FieldPos, Lineup, Month, Player, SchoolYear } from './types.ts'
+import type { FieldPos, Lineup, Month, Player, Position, SchoolYear } from './types.ts'
 
-export const SAVE_VERSION = 2
+export const SAVE_VERSION = 3
 export const RUN_MONTHS = 36
 
 export interface GameSummary {
@@ -120,6 +124,37 @@ export function chooseFreshmen(state: GameState, ids: readonly string[]): void {
   }
   userSchool(state).players.push(...chosen)
   state.freshmanCandidates = null
+  assignGoals(state)
+}
+
+/** A new school year: every player of ours picks a goal (morale.ts). Players who arrive later pick one on arrival. */
+function assignGoals(state: GameState, only?: Player): void {
+  const team = userSchool(state).players
+  const starters = startersOf(autoLineup(team.filter((p) => isEligible(state, p))))
+  const { runYear } = currentMonth(state)
+  for (const p of only ? [only] : team) p.goal = chooseGoal(p, team, starters, runYear)
+}
+
+/** Move one of our players (§4.5). The player's wishes matter (morale.ts). */
+export function convertPlayer(state: GameState, playerId: string, to: Position): void {
+  const p = userSchool(state).players.find((x) => x.id === playerId)
+  if (!p || p.position === to) return
+  conversionMorale(p, to)
+  changePosition(p, to, currentMonth(state).month)
+}
+
+/** Talk with a player (면담): spends observation points, lifts morale. Once a month per player. */
+export function canTalk(state: GameState, playerId: string): boolean {
+  const o = state.observation
+  return o.points >= MORALE.talkCost && !o.done.includes(`${playerId}:talk`) && userSchool(state).players.some((p) => p.id === playerId)
+}
+
+export function talkTo(state: GameState, playerId: string): void {
+  if (!canTalk(state, playerId)) throw new Error('talk not available')
+  const p = userSchool(state).players.find((x) => x.id === playerId)!
+  state.observation.points -= MORALE.talkCost
+  state.observation.done.push(`${playerId}:talk`)
+  addMorale(p, MORALE.talkMorale)
 }
 export const currentMonth = (s: GameState) => monthAt(s.monthIndex)
 
@@ -169,6 +204,7 @@ export function acceptTransfer(state: GameState, playerId: string): Player {
   offer.player.transfer = { from: offer.school.name, monthIndex: state.monthIndex }
   userSchool(state).players.push(offer.player)
   state.transferOffers = null
+  assignGoals(state, offer.player)
   return offer.player
 }
 
@@ -334,6 +370,25 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   )
   report.discoveries = seen.map((c) => c.text)
 
+  // Personal goals reached in this month's games (morale.ts).
+  const ourStarters = startersOf(lineups.get(user.id)!)
+  if (book.userGames.length > 0) {
+    for (const p of user.players) {
+      const g = p.goal
+      if (g?.state !== 'open') continue
+      const done = (g.id === 'starter' && ourStarters.has(p.id)) || (g.id === 'nationals' && month === 7)
+      if (done) {
+        const line = reachGoal(p)
+        if (line) report.lines.push(line)
+      }
+    }
+  }
+  for (const r of report.results) {
+    const good = r.result === 'qualified' || r.result === 'champion' || r.result === 'runner_up' || (r.tournament === 'national' && r.result !== 'absent')
+    const bad = r.result === 'eliminated' || r.result === 'round1' || r.result === 'round16'
+    tournamentMorale(user.players, good, bad)
+  }
+
   // Scouts in the stands before the draft (§8 clue).
   if (month === 6 || month === 7) {
     const proj = projectedRanks(state.schools)
@@ -351,7 +406,11 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const starters = startersOf(l)
     if (l.closer) starters.add(l.closer.id)
     for (const p of s.players) {
-      applyMonthlyGrowth(p, { month, starter: starters.has(p.id), statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined })
+      applyMonthlyGrowth(p, {
+        month, starter: starters.has(p.id),
+        statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined,
+        extra: s.isUser ? moraleGrowth(p) : undefined,
+      })
       if (s.isUser) {
         const up = tickTraining(state.discovery, p)
         if (up) report.discoveries.push(up.text)
@@ -359,6 +418,9 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     }
     recordBattery(l)
   }
+
+  monthlyMorale(user.players, { month, monthIndex: state.monthIndex, starters: ourStarters })
+  report.lines.push(...checkStandingGoals(user.players))
 
   // ④ Clues.
   report.clues = monthlyScenes(rng, user.players, runYear, month)
@@ -371,6 +433,13 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const mine = picks.filter((d) => d.schoolId === user.id)
     report.draft = mine
     state.draftHistory.push(...mine.map((d) => ({ ...d, runYear })))
+    // The 3rd-years' last goals settle as they leave.
+    for (const d of mine) {
+      const p = user.players.find((x) => x.id === d.playerId)
+      if (!p) continue
+      if (p.goal?.id === 'pro' && d.pick !== null) reachGoal(p)
+      else failGoal(p)
+    }
     const drafted = mine.filter((d) => d.pick !== null)
     report.lines.push(drafted.length > 0
       ? `프로 드래프트: ${drafted.map((d) => `${d.name} ${d.round}라운드`).join(', ')}`
@@ -397,6 +466,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   }
   // End of February: next school year begins. AI freshmen join now; the user's wait for a choice.
   if (month === 2 && !state.finished) {
+    for (const p of user.players) failGoal(p)
     // AI schools evaluate their players before the year turns over (§15.3).
     for (const s of state.schools) if (!s.isUser) for (const p of s.players) aiEvaluate(p, s.tier, runYear)
     for (const s of state.schools) {

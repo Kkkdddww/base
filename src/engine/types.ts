@@ -1,5 +1,7 @@
 // Core data types (CLAUDE.md §4). Plain data only, so saves are JSON.
 
+import type { Goal } from './morale.ts'
+import type { PersonalityId } from './personality.ts'
 import type { Talent, TalentId } from './talent.ts'
 
 export type BatStat = 'contact' | 'power' | 'defense' | 'speed' | 'arm'
@@ -75,6 +77,14 @@ export interface Player {
   talentFocus?: TalentId | null
   /** Catchers: months spent as a battery with each pitcher (포수 리드 synergy). */
   battery?: Record<string, number>
+  /** Visible personality (personality.ts). Missing = none (test fixtures). */
+  personality?: PersonalityId
+  /** −3…+3, user's school only (personality.ts). Missing = 0. */
+  morale?: number
+  /** This school year's personal goal (morale.ts). */
+  goal?: Goal | null
+  /** Goals reached, as card lines ("1학년 · 주전 자리 잡기"). */
+  goalsDone?: string[]
   career: Career
 }
 

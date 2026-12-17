@@ -4,9 +4,11 @@
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
 import { POSITION_LABEL, STAT_LABEL, TRANSFER } from '../../engine/constants.ts'
-import { adaptationMonths, changePosition, recommendedFocus } from '../../engine/growth.ts'
+import { adaptationMonths, recommendedFocus } from '../../engine/growth.ts'
+import { goalText, wantsTalk } from '../../engine/morale.ts'
+import { moraleLabel, moraleOf, PERSONALITIES } from '../../engine/personality.ts'
 import { currentGrade, potentialGrade, potentialsByPosition } from '../../engine/player.ts'
-import { currentMonth, isEligible, transferOffers, userSchool } from '../../engine/season.ts'
+import { canTalk, convertPlayer, currentMonth, isEligible, talkTo, transferOffers, userSchool } from '../../engine/season.ts'
 import { BAT_STATS, PITCH_STATS, type FieldPos, type Player, type Stat } from '../../engine/types.ts'
 import { Chip, Sheet, StatBar, TopBar } from '../components/common.tsx'
 import { Icon } from '../components/Icon.tsx'
@@ -53,7 +55,7 @@ export function PlayerCard({ id }: { id: string }) {
     if (!target) return
     g.act((st) => {
       const me = findPlayer(st, p.id)!
-      changePosition(me, target, currentMonth(st).month)
+      convertPlayer(st, me.id, target)
       st.pinnedStarters = st.pinnedStarters.filter((x) => x !== me.id)
       if (st.aceId === me.id && target !== 'P') st.aceId = null
     }, 'position_change')
@@ -132,6 +134,8 @@ export function PlayerCard({ id }: { id: string }) {
         })}
       </section>
 
+      <PersonCard p={p} own={own} />
+
       <TalentCard p={p} own={own} />
 
       {own && <GrowthCard p={p} />}
@@ -209,6 +213,42 @@ export function PlayerCard({ id }: { id: string }) {
 }
 
 const MONTHS_WARN: number[] = [4, 5, 6, 7, 10]
+
+/** 성격·사기·개인 목표 (고도화 4단계). Other schools' players show their personality only. */
+function PersonCard({ p, own }: { p: Player; own: boolean }) {
+  const g = useRun()
+  const s = g.state
+  if (!p.personality) return null
+  const def = PERSONALITIES[p.personality]
+  const m = moraleOf(p)
+  const goal = p.goal
+  return (
+    <section className="card stack">
+      <div className="spread">
+        <h2 className="h2">성격 · {def.name}</h2>
+        {own && <Chip tone={m <= -2 ? 'danger' : m < 0 ? 'warn' : 'plain'}>사기 {moraleLabel(m)}</Chip>}
+      </div>
+      <p className="p muted">{def.text}</p>
+      {own && goal && (
+        <p className="p">
+          올해 목표 · {goalText(goal)}
+          {goal.state === 'done' ? ' (이뤘다)' : goal.state === 'failed' ? ' (못 이뤘다)' : ''}
+        </p>
+      )}
+      {own && (p.goalsDone?.length ?? 0) > 0 && <p className="p faint">이룬 목표: {p.goalsDone!.join(', ')}</p>}
+      {own && (
+        <>
+          {wantsTalk(p) && <p className="callout p">감독과 이야기하고 싶어 한다.</p>}
+          <button type="button" className="btn-small" disabled={!canTalk(s, p.id)}
+            onClick={() => g.act((st) => talkTo(st, p.id), 'talk')}>
+            면담하기 · 관찰 포인트 1
+          </button>
+          <p className="p faint">사기는 성장 속도와 공식전 접전 집중력에 영향을 준다. 목표를 이루면 사기가 오르고 더 열심히 한다.</p>
+        </>
+      )}
+    </section>
+  )
+}
 const gradeRank = (g: string) => 'SABCDEF'.indexOf(g)
 
 function GrowthCard({ p }: { p: Player }) {

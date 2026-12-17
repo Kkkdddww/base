@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
 import { monthOfSchoolYear } from '../../engine/calendar.ts'
 import { TRANSFER } from '../../engine/constants.ts'
+import { wantsTalk } from '../../engine/morale.ts'
 import { currentGrade } from '../../engine/player.ts'
 import {
   currentMonth, isEligible, lineupFor, MONTH_INFO, userSchool, type MonthReport,
@@ -37,7 +38,8 @@ export function Office() {
   const transferOpen = s.transferOffers !== null && s.transferOffers.length > 0
 
   const watch = user.players.flatMap((p) => {
-    const notes: { tone: 'warn' | 'primary' | 'plain'; text: string }[] = []
+    const notes: { tone: 'warn' | 'primary' | 'plain' | 'danger'; text: string }[] = []
+    if (wantsTalk(p)) notes.push({ tone: 'danger', text: '불만 · 면담 원함' })
     if (p.adaptation) notes.push({ tone: 'warn', text: `${p.adaptation.to === 'P' ? '투수' : '새 포지션'} 적응 ${p.adaptation.elapsed}/${p.adaptation.months}개월` })
     if (p.transfer && !isEligible(s, p)) notes.push({ tone: 'plain', text: `전학 출전 정지 ${p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월` })
     if (!p.adaptation && betterPosition(p)) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
@@ -74,7 +76,7 @@ export function Office() {
           {info.tournament && <Chip tone="warn">대회</Chip>}
         </div>
         {info.decision && <p className="p muted">결정할 것: {info.decision}</p>}
-        <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 훈련 관찰, 집중 분석, 포지션 테스트에 쓴다. 다음 달이면 사라진다.</p>
+        <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트·면담에 쓴다. 다음 달이면 사라진다.</p>
         {pendingFreshmen ? (
           <>
             <p className="callout p">신입생 후보 12명이 기다린다. 7명을 골라야 시즌이 시작된다.</p>
