@@ -8,7 +8,7 @@
 // closes as "우연이었다" once enough evidence fails to back it.
 
 import { DISCOVERY } from './constants.ts'
-import { createRng, hashString, pick, type Rng } from './rng.ts'
+import { createRng, hashString, pick } from './rng.ts'
 import { TALENT_IDS, TALENTS, type TalentArea, type TalentId } from './talent.ts'
 import type { Player } from './types.ts'
 
@@ -38,6 +38,8 @@ export interface PlayerDiscovery {
   leads: Lead[]
   /** Observation effort spent on this player (units of evidence looked for). */
   observed: number
+  /** School year whose false-lead roll was already made. */
+  falseLeadYear?: number
 }
 
 export type DiscoveryBook = Record<string, PlayerDiscovery>
@@ -106,10 +108,13 @@ export function proveTalent(book: DiscoveryBook, p: Player, talentIndex: number,
 }
 
 /**
- * Looking at a player is never wasted on false leads alone: some looks at a player with nothing
- * there start a false lead, and looking again settles it.
+ * False leads are rare and fixed: a player with no undiscovered talent gets at most one per school
+ * year, decided by a seeded roll (not on every look), so clues stay trustworthy. Once open, more
+ * looks settle it as a coincidence. Returns the stage change, if any.
  */
-export function noteLooked(book: DiscoveryBook, p: Player, amount: number, rng: Rng, area: TalentArea, note: string): StageChange | null {
+export function noteLooked(
+  book: DiscoveryBook, p: Player, amount: number, runYear: number, area: TalentArea, note: string,
+): StageChange | null {
   const e = entryOf(book, p.id)
   e.observed += amount
   const open = e.leads.find((l) => l.talent === -1 && !l.closed)
@@ -122,13 +127,14 @@ export function noteLooked(book: DiscoveryBook, p: Player, amount: number, rng: 
     }
     return null
   }
-  if (rng.next() < DISCOVERY.falseLeadChance * amount) {
-    const lead: Lead = { talent: -1, area, progress: 0, stage: 1, notes: [] }
-    pushNote(lead, note)
-    e.leads.push(lead)
-    return { playerId: p.id, stage: 1, text: `${p.name}: ${ANOMALY[area]}` }
-  }
-  return null
+  const hidden = (p.talents ?? []).some((_, i) => !e.leads.some((l) => l.talent === i && l.stage >= 1))
+  if (hidden || e.falseLeadYear === runYear) return null
+  e.falseLeadYear = runYear
+  if (createRng(hashString(`false:${p.id}:${runYear}`)).next() >= DISCOVERY.falseLeadChance) return null
+  const lead: Lead = { talent: -1, area, progress: 0, stage: 1, notes: [] }
+  pushNote(lead, note)
+  e.leads.push(lead)
+  return { playerId: p.id, stage: 1, text: `${p.name}: ${ANOMALY[area]}` }
 }
 
 function decoyFor(playerId: string, truth: TalentId): TalentId {

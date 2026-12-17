@@ -287,8 +287,8 @@ export const DISCOVERY = {
   /** Stage 1 (이상 징후) and 2 (재능 추정) as shares of the evidence needed. */
   anomalyAt: 0.2,
   suspectAt: 0.55,
-  /** Chance per evidence unit of looking that a false lead starts (when no false lead is open). */
-  falseLeadChance: 0.06,
+  /** Chance that a player with nothing left to find shows one false lead in a school year. */
+  falseLeadChance: 0.15,
   /** More looking settles a false lead. */
   falseLeadCloses: 3,
   /** Units of looking with nothing open before the card says "특별한 점은 아직 보이지 않는다". */
@@ -315,4 +315,25 @@ export const ROLES = {
   saveLead: 3,
   /** A pinch hitter replaces one of the bottom-N hitters at the first close-and-late at-bat. */
   pinchBottom: 3,
+} as const
+
+/** Observation economy (observation.ts). */
+export const OBSERVATION = {
+  pointsPerMonth: 3,
+  /** Evidence per look before area weights. */
+  amount: { training: 1, analysis: 1.8, positionTest: 1.2 },
+  /** Each further look at the same player in a school year counts this much of the last. */
+  repeatFade: 0.7,
+  maxFacts: 4,
+  /** Free evidence from official games. */
+  game: {
+    clutchPa: 0.5, clutchHit: 0.6,
+    bigHeartPa: 0.35, closerIn: 0.8,
+    walk: 0.3,
+    strikeout: 0.2, fireballProofK: 6,
+    earlyOut: 0.06,
+    rubberStart: 1,
+    gameCaught: 0.5,
+    gameFielded: 0.3,
+  },
 } as const

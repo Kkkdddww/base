@@ -5,6 +5,9 @@ import { monthAt } from './calendar.ts'
 import { monthlyScenes, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiKnows } from './talent.ts'
+import {
+  gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
+} from './observation.ts'
 import { RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth } from './growth.ts'
@@ -19,7 +22,7 @@ import {
   finishLeague, makeLeagueGroups, playFall, playLeagueRounds, playNational, playQualifier, userHighlights,
   TOURNAMENT_NAME, type Entry, type LeagueGroup, type TournamentBook, type TournamentId,
 } from './tournament.ts'
-import type { Lineup, Month, Player, SchoolYear } from './types.ts'
+import type { FieldPos, Lineup, Month, Player, SchoolYear } from './types.ts'
 
 export const SAVE_VERSION = 2
 export const RUN_MONTHS = 36
@@ -42,6 +45,8 @@ export interface MonthReport {
   clues: Clue[]
   /** The user's 3rd-years in September. */
   draft: DraftPick[]
+  /** Talent discoveries from this month's games (stage changes, already worded). */
+  discoveries: string[]
   /** Tournaments that ended this month and how far the user got (for the `tournament_end` metric, §14). */
   results: { tournament: TournamentId; result: TournamentResult }[]
 }
@@ -96,6 +101,8 @@ export interface GameState {
   bestResult: Record<number, string>
   /** What the manager knows about hidden talents, by player id (discovery.ts). Truth stays on the player. */
   discovery: DiscoveryBook
+  /** This month's observation points and what has been learned besides talents (observation.ts). */
+  observation: ObservationState
   finished: boolean
 }
 
@@ -232,6 +239,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     reports: [],
     bestResult: {},
     discovery: {},
+    observation: newObservation(0, 1),
     finished: false,
   }
   updateRanks(state)
@@ -265,13 +273,31 @@ export function updateRanks(state: GameState): void {
 
 // ── Advance one month ───────────────────────────────────────
 
-export function advanceMonth(state: GameState): MonthReport {
+/**
+ * Look at a player: one of ours, a freshman candidate or a transfer offer (observation.ts).
+ * Spends this month's observation points.
+ */
+export function observePlayer(state: GameState, playerId: string, kind: ObservationKind, testPos?: FieldPos | 'P'): ObservationResult {
+  const p = userSchool(state).players.find((x) => x.id === playerId)
+    ?? state.freshmanCandidates?.find((x) => x.id === playerId)
+    ?? transferOffers(state).find((o) => o.player.id === playerId)?.player
+  if (!p) throw new Error('no such player to observe')
+  const { runYear, month } = currentMonth(state)
+  return observe({ book: state.discovery, obs: state.observation, runSeed: state.runSeed, monthIndex: state.monthIndex, runYear, month }, p, kind, testPos)
+}
+
+/**
+ * Play one month. `expectedMonthIndex` guards against a double tap playing two months: the call is
+ * refused unless the state is still at that month.
+ */
+export function advanceMonth(state: GameState, expectedMonthIndex?: number): MonthReport {
+  if (expectedMonthIndex !== undefined && expectedMonthIndex !== state.monthIndex) throw new Error('month already played')
   if (state.finished) throw new Error('run finished')
   if (state.freshmanCandidates) throw new Error('choose freshmen first')
   const { runYear, month } = currentMonth(state)
   const rng = createRng(state.rngState)
   const user = userSchool(state)
-  const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [], results: [] }
+  const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [], results: [], discoveries: [] }
 
   // ① Events.
   if (month === 3) report.lines.push(`${runYear}년차 시작: 신입생 ${user.players.filter((p) => p.schoolYear === 1).length}명이 입부했다`)
@@ -294,6 +320,14 @@ export function advanceMonth(state: GameState): MonthReport {
   }))
   report.highlights = userHighlights(book).map((h) => h.text)
   if (tournament) updateRanks(state)
+
+  // Watching our official games is free evidence for hidden talents (observation.ts).
+  const seen = gameEvidence(
+    { book: state.discovery, obs: state.observation, runSeed: state.runSeed, monthIndex: state.monthIndex, runYear, month },
+    user.players, lineups.get(user.id)!,
+    book.userGames.map((g) => ({ events: g.result.events, ourHalf: g.home ? 'home' : 'away' })),
+  )
+  report.discoveries = seen.map((c) => c.text)
 
   // Scouts in the stands before the draft (§8 clue).
   if (month === 6 || month === 7) {
@@ -363,6 +397,7 @@ export function advanceMonth(state: GameState): MonthReport {
     state.aceId = null
     state.battingOrder = null
   }
+  if (!state.finished) refreshObservation(state.observation, state.monthIndex, currentMonth(state).runYear)
   state.rngState = rng.state()
   state.reports.push(report)
   if (state.reports.length > RUN_MONTHS) state.reports.shift()

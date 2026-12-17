@@ -232,19 +232,37 @@ describe('discovery stages (truth and knowledge kept apart)', () => {
     expect(talentView(book, p).leads[0].stageLabel).toBe('실전 검증')
   })
 
-  it('a player without talents can show a false lead that closes as a coincidence', () => {
-    const book: DiscoveryBook = {}
-    const p = makePlayer()
-    p.talents = []
-    const rng = createRng(1)
-    let opened = false
-    for (let i = 0; i < 60 && !opened; i++) opened = noteLooked(book, p, 1, rng, 'bat', 'n')?.stage === 1
-    expect(opened).toBe(true)
-    expect(talentView(book, p).leads[0].stage).toBe(1)
-    for (let i = 0; i < DISCOVERY.falseLeadCloses + 1; i++) noteLooked(book, p, 1, rng, 'bat', 'n')
-    const v = talentView(book, p)
-    expect(v.leads[0].closed).toBe(true)
-    expect(v.nothingSeen).toBe(true)
+  it('false leads are rare, at most one per player per school year, and close as a coincidence', () => {
+    let opened = 0
+    for (let i = 0; i < 400; i++) {
+      const book: DiscoveryBook = {}
+      const p = makePlayer()
+      p.id = `n${i}`
+      p.talents = []
+      for (let k = 0; k < 3; k++) if (noteLooked(book, p, 1, 1, 'bat', 'n')?.stage === 1) opened++
+      const v = talentView(book, p)
+      if (v.leads.length) {
+        for (let k = 0; k < DISCOVERY.falseLeadCloses + 1; k++) noteLooked(book, p, 1, 1, 'bat', 'n')
+        const after = talentView(book, p)
+        expect(after.leads[0].closed).toBe(true)
+        expect(after.nothingSeen).toBe(true)
+        // Same year: no second false lead however much you look.
+        for (let k = 0; k < 10; k++) noteLooked(book, p, 1, 1, 'bat', 'n')
+        expect(talentView(book, p).leads.length).toBe(1)
+      }
+    }
+    expect(opened / 400).toBeGreaterThan(DISCOVERY.falseLeadChance - 0.06)
+    expect(opened / 400).toBeLessThan(DISCOVERY.falseLeadChance + 0.06)
+  })
+
+  it('a player with an undiscovered talent never shows a false lead', () => {
+    for (let i = 0; i < 200; i++) {
+      const book: DiscoveryBook = {}
+      const p = player()
+      p.id = `t${i}`
+      for (let k = 0; k < 5; k++) noteLooked(book, p, 1, 1, 'pitch', 'n')
+      expect(book[p.id].leads.filter((l) => l.talent === -1)).toEqual([])
+    }
   })
 
   it('evidence for a talent the player lacks does nothing', () => {
