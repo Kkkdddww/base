@@ -238,12 +238,24 @@ export const SCOUT_INTEREST = [
  */
 export const TRANSFER = {
   windows: [1, 8],
-  decoys: 2,
+  /** Offers per window: one 진짜 원석, one 함정 원석, one 즉시 전력 (the kind is never shown). */
+  size: 3,
   gemPotential: 78,
+  /** Fallback ceiling when a window has no high ceiling of the needed kind. */
+  gemPotentialFallback: 72,
   gemPitcherShare: 0.5,
+  /** 진짜 원석 works: effort at least this, mental not weak. */
+  gemEffortMin: 55,
+  /** 함정 원석: effort at most this, or mental below trapMentalBelow. */
+  trapEffortMax: 40,
+  trapMentalBelow: 35,
+  /** Weak nerves alone barely slow growth, so a weak-mental trap also works only so-so. */
+  trapWeakMentalEffortMax: 50,
+  /** 즉시 전력: a lower ceiling (below this) that looks this much better now than both high ceilings. */
   decoyMaxPotential: 65,
-  /** Decoys look at least this much better now than the high ceiling. */
   decoyLead: 3,
+  /** The former coach's word is right this often (same as everyday scenes, §9). */
+  rumorTruth: 0.75,
   ineligibleMonths: 3,
 } as const
 
@@ -435,6 +447,8 @@ export const MORALE = {
   talkMorale: 1,
   /** Players at or below this morale ask for a talk (감독실 "챙겨야 할 선수", 불만 badge). */
   complainAt: -2,
+  /** Position change (§4.5): a wish fulfilled, or how an unwished move lands by personality. */
+  conversion: { wished: 1, shy: -1, fragile: -1, competitor: -1, again: -1 },
 } as const
 
 /** Graduation and career paths (고도화 5단계, career.ts). */

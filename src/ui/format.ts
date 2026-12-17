@@ -16,12 +16,20 @@ export function openPositions(p: Player): Set<FieldPos | 'P'> {
   return new Set(ALL_POSITIONS.filter((x) => x !== 'P' && (own === null || POSITION_GROUP[x as FieldPos] === own)))
 }
 
-/** The best position whose potential grade beats the current one, if any (lineup orange mark §10). */
-export function betterPosition(p: Player): { pos: FieldPos | 'P'; grade: Grade } | null {
+/** Whether the manager has seen this player's other-group potentials (observation or the ad button). */
+export const seesAll = (st: { observation: { revealed: string[] } }, save: { unlocked: string[] }, id: string) =>
+  save.unlocked.includes(id) || st.observation.revealed.includes(id)
+
+/**
+ * The best position the manager can see whose potential grade beats the current one, if any.
+ * One rule for every hint (lineup orange mark, 전향 후보 filter, 감독실): locked positions never count.
+ */
+export function betterPosition(p: Player, seeAll: boolean): { pos: FieldPos | 'P'; grade: Grade } | null {
   const mine = gradeIndex(gradePot(p))
+  const open = openPositions(p)
   let best: { pos: FieldPos | 'P'; grade: Grade } | null = null
   for (const [pos, v] of Object.entries(potentialsByPosition(p)) as [FieldPos | 'P', number][]) {
-    if (pos === p.position) continue
+    if (pos === p.position || (!seeAll && !open.has(pos))) continue
     const g = potentialGrade(v)
     if (gradeIndex(g) < mine && (!best || gradeIndex(g) < gradeIndex(best.grade))) best = { pos, grade: g }
   }

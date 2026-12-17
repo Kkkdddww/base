@@ -95,7 +95,25 @@ describe('morale', () => {
     q.personality = 'shy'
     q.goal = { id: 'convert', runYear: 1, target: 'C', state: 'open' }
     conversionMorale(q, 'C')
-    expect(q.morale ?? 0).toBe(0)
+    expect(q.morale).toBe(MORALE.conversion.wished) // a wish fulfilled lifts him now
+  })
+
+  it('an unwished move lands by personality; changing again while adapting stings anyone', () => {
+    const calm = makePlayer({ position: 'SS' })
+    calm.personality = 'hardWorker'
+    conversionMorale(calm, 'C')
+    expect(calm.morale ?? 0).toBe(0)
+    const comp = makePlayer({ position: 'SS' })
+    comp.personality = 'competitor'
+    conversionMorale(comp, '2B')
+    expect(comp.morale ?? 0).toBe(0) // within his group: fine
+    conversionMorale(comp, 'C')
+    expect(comp.morale).toBe(MORALE.conversion.competitor)
+    const again = makePlayer({ position: 'SS' })
+    again.personality = 'leader'
+    again.adaptation = { to: 'C', months: 3, elapsed: 1 } as never
+    conversionMorale(again, 'LF')
+    expect(again.morale).toBe(MORALE.conversion.again)
   })
 })
 

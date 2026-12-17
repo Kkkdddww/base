@@ -10,7 +10,7 @@ import { FIELD_POSITIONS, type FieldPos, type Player, type Tactics } from '../..
 import { Chip, GradeBadge, PlayerRow, Sheet } from '../components/common.tsx'
 import { useDrag, type DragApi } from '../components/drag.tsx'
 import { Icon } from '../components/Icon.tsx'
-import { betterPosition, gradeNow } from '../format.ts'
+import { betterPosition, gradeNow, seesAll } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { talentView } from '../../engine/discovery.ts'
@@ -138,7 +138,7 @@ function Lineup() {
             ? <button type="button" className={`btn-text ${dragCls(dh.id)}`} onClick={() => open(dh.id)} {...src(dh)}>{dh.name} · {gradeNow(dh)}</button>
             : <span className="faint">비어 있음</span>}
         </div>
-        <p className="p faint">주황색 테두리: 다른 포지션 잠재력이 더 높은 선수. 벤치 선수를 수비 위치나 지명타자 칸에 놓으면 주전이 된다. 성장은 공식전에 실제로 나간 만큼 빨라진다. 다른 포지션에 놓으면 전향이라 한 번 더 묻는다.</p>
+        <p className="p faint">주황색 테두리: 지금 볼 수 있는 포지션 중에 잠재력이 더 높은 곳이 있는 선수(잠긴 포지션은 관찰하거나 열어야 보인다). 벤치 선수를 수비 위치나 지명타자 칸에 놓으면 주전이 된다. 성장은 공식전에 실제로 나간 만큼 빨라진다. 다른 포지션에 놓으면 전향이라 한 번 더 묻는다.</p>
       </section>
 
       <section className="card stack">
@@ -280,7 +280,8 @@ function TacticsCard() {
 function Spot({ p, pos, onClick, drop, extra = '', attrs }: {
   p: Player; pos: FieldPos | 'P'; onClick: () => void; drop: string; extra?: string; attrs?: ReturnType<DragApi['source']>
 }) {
-  const better = betterPosition(p) !== null
+  const g = useRun()
+  const better = betterPosition(p, seesAll(g.state, g.save, p.id)) !== null
   const [x, y] = SPOT[pos]
   return (
     <button type="button" className={`field__spot ${better ? 'field__spot--better' : ''} ${extra}`} style={{ left: `${x}%`, top: `${y}%` }} onClick={onClick}
@@ -311,7 +312,7 @@ function List() {
   const s = g.state
   const [f, setF] = useState<Filter>('all')
   const players = userSchool(s).players.filter((p) =>
-    f === 'all' ? true : f === 'pitch' ? p.position === 'P' : f === 'field' ? p.position !== 'P' : betterPosition(p) !== null)
+    f === 'all' ? true : f === 'pitch' ? p.position === 'P' : f === 'field' ? p.position !== 'P' : betterPosition(p, seesAll(s, g.save, p.id)) !== null)
   return (
     <>
       <div className="filters" role="group" aria-label="필터">
@@ -329,7 +330,7 @@ function List() {
               <PlayerRow key={p.id} p={p} onClick={() => nav.push({ kind: 'player', id: p.id })}
                 sub={<>
                   {p.adaptation && <Chip tone="warn">적응 중</Chip>}
-                  {betterPosition(p) && <Chip tone="warn">전향 후보</Chip>}
+                  {betterPosition(p, seesAll(s, g.save, p.id)) && <Chip tone="warn">전향 후보</Chip>}
                   {!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}
                   <TalentChips p={p} />
                 </>} />

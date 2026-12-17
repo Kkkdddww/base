@@ -75,9 +75,11 @@ export function PlayerCard({ id }: { id: string }) {
     setTarget(null)
   }
 
-  const setFocus = (focus: Stat[]) => g.act((st) => { findPlayer(st, p.id)!.focus = focus }, 'training')
+  const setFocus = (focus: Stat[]) => g.act((st) => { const q = findPlayer(st, p.id)!; q.focus = focus; q.manualFocus = true }, 'training')
+  const setAuto = () => g.act((st) => { const q = findPlayer(st, p.id)!; q.manualFocus = false; q.focus = recommendedFocus(q) }, 'training')
+  const shownFocus = p.manualFocus ? p.focus : recommendedFocus(p)
   const toggleFocus = (k: Stat) => {
-    const cur = p.focus.filter((x) => stats.includes(x))
+    const cur = shownFocus.filter((x) => stats.includes(x))
     setFocus(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].slice(-2))
   }
 
@@ -160,12 +162,18 @@ export function PlayerCard({ id }: { id: string }) {
         <section className="card stack">
           <div className="spread">
             <h2 className="h2">훈련 방향</h2>
-            <button type="button" className="btn-text" onClick={() => setFocus(recommendedFocus(p))}>추천</button>
+            {p.manualFocus
+              ? <button type="button" className="btn-text" onClick={setAuto}>추천으로 되돌리기</button>
+              : <span className="faint">추천 자동</span>}
           </div>
-          <p className="p faint">고른 능력치(최대 2개)는 1.5배, 나머지는 0.75배로 큰다. 클 수 있는 끝은 그대로다.</p>
+          <p className="p faint">
+            {p.manualFocus ? '직접 고른 방향으로 훈련한다.' : '코치가 매달 더 클 여지가 큰 능력치 2개를 골라 훈련한다. 능력치를 누르면 직접 고른다.'}
+            {' '}고른 능력치(최대 2개)는 1.5배, 나머지는 0.75배로 큰다. 클 수 있는 끝은 그대로다.
+            {p.talentFocus ? ' 지금은 특화 훈련이 우선이다.' : ''}
+          </p>
           <div className="toggle-chips">
             {stats.map((k) => (
-              <button key={k} type="button" className={`btn-small ${p.focus.includes(k) ? 'btn-small--on' : ''}`} aria-pressed={p.focus.includes(k)} onClick={() => toggleFocus(k)}>
+              <button key={k} type="button" className={`btn-small ${shownFocus.includes(k) ? 'btn-small--on' : ''}`} aria-pressed={shownFocus.includes(k)} onClick={() => toggleFocus(k)}>
                 {STAT_LABEL[k]}
               </button>
             ))}

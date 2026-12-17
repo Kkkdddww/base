@@ -17,6 +17,8 @@ import {
 import { teamStrength } from './strength.ts'
 import type { Player } from './types.ts'
 
+import { RUMORS } from './clues.ts'
+
 declare const process: { env: Record<string, string | undefined> }
 const RUN = !!process.env.SIM
 
@@ -25,7 +27,7 @@ interface Policy {
   /** Freshman pick: potential order, true future (oracle), or potential + personality clue. */
   pick?: 'current' | 'potential' | 'oracle' | 'clue'
   /** Transfer pick: by potential, by current, or a fixed kind when offers carry it. */
-  transfer?: 'potential' | 'current' | 'none' | 'gem' | 'trap' | 'ready'
+  transfer?: 'potential' | 'current' | 'none' | 'gem' | 'trap' | 'ready' | 'clue'
   /** Facilities: 'order' = analysis first, a single id = only that one, 'none'. */
   facility?: 'order' | 'none' | FacilityId
   /** Pin high-potential players as starters in months without games, back to the best lineup before games. */
@@ -72,7 +74,9 @@ function run(seed: number, pol: Policy) {
     const how = pol.transfer ?? (pol.smart ? 'potential' : 'current')
     if (offers.length && how !== 'none') {
       const kinds = offers as { player: Player; kind?: string }[]
-      const pick = how === 'potential' ? [...offers].sort((a, b) => currentPotential(b.player) - currentPotential(a.player))[0]
+      const rumorScore = (r?: string) => RUMORS.effortHigh.includes(r ?? '') ? 6 : RUMORS.effortLow.includes(r ?? '') ? -6 : 0
+      const pick = how === 'clue' ? [...offers].sort((a, b) => clueScore(b.player) + rumorScore(b.rumor) - clueScore(a.player) - rumorScore(a.rumor))[0]
+        : how === 'potential' ? [...offers].sort((a, b) => currentPotential(b.player) - currentPotential(a.player))[0]
         : how === 'current' ? [...offers].sort((a, b) => currentOverall(b.player) - currentOverall(a.player))[0]
           : kinds.find((o) => o.kind === how) ?? null
       if (pick) {
@@ -180,7 +184,7 @@ it.skipIf(!RUN)('decision balance', () => {
     for (const pick of ['potential', 'clue', 'oracle', 'current'] as const) out.push(table(`pick ${pick}`, { smart: true, pick }, N))
   }
   if (want('transfer')) {
-    for (const transfer of ['potential', 'current', 'none', 'gem', 'trap', 'ready'] as const) out.push(table(`transfer ${transfer}`, { smart: true, transfer }, N))
+    for (const transfer of ['potential', 'clue', 'current', 'none', 'gem', 'trap', 'ready'] as const) out.push(table(`transfer ${transfer}`, { smart: true, transfer }, N))
   }
   if (want('facility')) {
     for (const facility of ['none', 'analysis', 'weight', 'indoor', 'field', 'rehab', 'order'] as const) out.push(table(`facility ${facility}`, { smart: true, facility }, N))

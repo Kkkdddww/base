@@ -14,7 +14,7 @@ import { teamStrength } from '../../engine/strength.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
 import { Chip, PlayerRow, Sheet } from '../components/common.tsx'
 import { talentView } from '../../engine/discovery.ts'
-import { betterPosition } from '../format.ts'
+import { betterPosition, seesAll } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
 import { useNav } from '../nav.tsx'
@@ -44,7 +44,7 @@ export function Office() {
     if (wantsTalk(p)) notes.push({ tone: 'danger', text: '불만 · 면담 원함' })
     if (p.adaptation) notes.push({ tone: 'warn', text: `${p.adaptation.to === 'P' ? '투수' : '새 포지션'} 적응 ${p.adaptation.elapsed}/${p.adaptation.months}개월` })
     if (p.transfer && !isEligible(s, p)) notes.push({ tone: 'plain', text: `전학 출전 정지 ${p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월` })
-    if (!p.adaptation && betterPosition(p)) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
+    if (!p.adaptation && betterPosition(p, seesAll(s, g.save, p.id))) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
     for (const text of new Set(talentView(s.discovery, p).leads.filter((l) => !l.closed && l.stage >= 1 && l.stage <= 2).map((l) => (l.stage === 1 ? '이상 징후' : '재능 추정')))) {
       notes.push({ tone: 'warn', text })
     }

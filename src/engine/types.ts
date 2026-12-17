@@ -63,6 +63,8 @@ export interface Player {
   conversions: { from: Position; to: Position }[]
   /** Training focus (§5). Empty = no direction. */
   focus: Stat[]
+  /** Our school: the manager set the focus by hand. Otherwise it follows recommendedFocus each month. */
+  manualFocus?: boolean
   /** Snapshot at enrollment, for the draft card ("입학 F → 졸업 A"). */
   entry: { overall: number; potential: number; position: Position }
   /** Set when the player moved to the user's school (§7.4). `monthIndex` = the window month. */

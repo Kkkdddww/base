@@ -1,6 +1,7 @@
 // Everyday scenes that hint at hidden effort/mental (CLAUDE.md §9).
 // Temporary lines until §12-3 is decided. Never name the trait: show behavior only.
 
+import { TRANSFER } from './constants.ts'
 import { mentalTier } from './player.ts'
 import { chance, pick, type Rng } from './rng.ts'
 import type { Month, Player } from './types.ts'
@@ -77,4 +78,36 @@ export function monthlyScenes(rng: Rng, players: Player[], runYear: number, mont
     out.push({ runYear, month, playerId: p.id, text: `${p.name}: ${pick(rng, SCENES[kind])}` })
   }
   return out
+}
+
+/** What the former school's coach says about a transfer candidate: behavior, right most of the time. */
+export const RUMORS: Record<SceneKind, readonly string[]> = {
+  effortHigh: [
+    '그 학교 코치 말로는 늘 마지막까지 남아 훈련한다고 한다',
+    '쉬는 날에도 혼자 운동장에 나온다는 이야기가 있다',
+    '지적받은 것은 다음 날 고쳐 온다고 한다',
+  ],
+  effortLow: [
+    '훈련이 끝나면 제일 먼저 사라진다는 이야기가 있다',
+    '개인 훈련은 거의 하지 않는다는 소문이다',
+    '같은 지적을 몇 달째 듣고 있다고 한다',
+  ],
+  mentalStrong: [
+    '큰 경기일수록 표정이 편해진다고 한다',
+    '실책을 해도 다음 공에 금방 집중한다는 평이다',
+  ],
+  mentalWeak: [
+    '대회만 되면 연습 때 모습이 안 나온다는 이야기가 있다',
+    '관중이 많으면 몸이 굳는다는 소문이다',
+  ],
+}
+
+/** One rumor about work habits or nerves, chosen by its own seeded roll so it can be wrong (§9). */
+export function transferRumor(rng: Rng, p: Player): string {
+  const mental = chance(rng, 0.4)
+  const truth = trueKind(p, mental)
+  const kind: SceneKind = truth && chance(rng, TRANSFER.rumorTruth)
+    ? truth
+    : mental ? pick(rng, ['mentalStrong', 'mentalWeak'] as const) : pick(rng, ['effortHigh', 'effortLow'] as const)
+  return pick(rng, RUMORS[kind])
 }

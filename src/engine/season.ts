@@ -6,7 +6,7 @@ import { addGame, addLine, emptyLine, emptyTotals, gameLines, type StatLine, typ
 import type { TalentId } from './talent.ts'
 import { monthAt } from './calendar.ts'
 import { isLastSummer } from './career.ts'
-import { monthlyScenes, type Clue } from './clues.ts'
+import { monthlyScenes, transferRumor as rumorFor, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiEvaluate, aiKnows } from './talent.ts'
 import { tickTraining, trainingMultipliers } from './mastery.ts'
@@ -19,12 +19,12 @@ import {
 } from './facility.ts'
 import { simulateGame } from './game.ts'
 import {
-  checkStandingGoals, chooseGoal, conversionMorale, failGoal, monthlyMorale, reachGoal, tournamentMorale,
+  checkStandingGoals, chooseGoal, conversionMorale, failGoal, groupOf, monthlyMorale, reachGoal, tournamentMorale,
 } from './morale.ts'
 import { addMorale, moraleGrowth } from './personality.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
-import { applyMonthlyGrowth, changePosition } from './growth.ts'
-import { currentOverall, currentPotential, pitcherOverall } from './player.ts'
+import { applyMonthlyGrowth, changePosition, recommendedFocus } from './growth.ts'
+import { bestOtherPotential, currentOverall, currentPotential, gradeIndex, pitcherOverall, potentialGrade } from './player.ts'
 import { createRng, deriveSeed, hashString, shuffle } from './rng.ts'
 import {
   aiFreshmen, assignRoles, autoLineup, recordBattery, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
@@ -103,7 +103,7 @@ export interface GameState {
   /** Reputation 0–1 that shaped the pending/last candidates (§4.7). */
   reputation: number
   /** Open transfer window (§7.4): players of other schools who asked to move. null = no window / used. */
-  transferOffers: { playerId: string; schoolId: string }[] | null
+  transferOffers: TransferOffer[] | null
   /** User's designated ace (§7.1 June). null = auto. */
   aceId: string | null
   /** Players the user fixed as starters at their position (§7.1 April "주전 확정"). */
@@ -204,7 +204,10 @@ export const currentMonth = (s: GameState) => monthAt(s.monthIndex)
  * Bench players (1st/2nd-years) of other schools who want to move (§7.4): one high ceiling, the rest
  * decoys that look better now. Same lesson as the freshman choice: the visible number misleads.
  */
-function makeTransferOffers(state: GameState): { playerId: string; schoolId: string }[] {
+export type TransferKind = 'gem' | 'trap' | 'ready'
+export interface TransferOffer { playerId: string; schoolId: string; kind?: TransferKind; rumor?: string }
+
+function makeTransferOffers(state: GameState): TransferOffer[] {
   const rng = createRng(deriveSeed(state.runSeed, 2000 + state.monthIndex))
   const bench: { p: Player; s: School }[] = []
   for (const s of state.schools) {
@@ -212,27 +215,47 @@ function makeTransferOffers(state: GameState): { playerId: string; schoolId: str
     const starters = startersOf(autoLineup(s.players))
     for (const p of s.players) if (p.schoolYear <= 2 && !starters.has(p.id)) bench.push({ p, s })
   }
-  // The high ceiling comes from the less-developed half of the candidates, so it doesn't also look best now.
-  const allGems = bench.filter((x) => currentPotential(x.p) >= TRANSFER.gemPotential)
-    .sort((a, b) => currentOverall(a.p) - currentOverall(b.p))
-  const gems = shuffle(rng, allGems.slice(0, Math.max(1, Math.ceil(allGems.length / 2))))
+  const works = (p: Player) => p.effort >= TRANSFER.gemEffortMin && p.mental >= TRANSFER.trapMentalBelow
+  const stalls = (p: Player) => p.effort <= TRANSFER.trapEffortMax
+    || (p.mental < TRANSFER.trapMentalBelow && p.effort <= TRANSFER.trapWeakMentalEffortMax)
+  const readyPool = bench.filter((x) => currentPotential(x.p) < TRANSFER.decoyMaxPotential)
+    .sort((a, b) => currentOverall(b.p) - currentOverall(a.p))
+  const readyTop = readyPool.length ? currentOverall(readyPool[0].p) : 100
+  // High ceilings come from the less-developed half, so they don't also look best now.
+  const ceilings = (min: number, half: boolean) => {
+    const all = bench.filter((x) => currentPotential(x.p) >= min).sort((a, b) => currentOverall(a.p) - currentOverall(b.p))
+    return half ? all.slice(0, Math.max(1, Math.ceil(all.length / 2))) : all
+  }
+  const findIn = (test: (p: Player) => boolean) => {
+    // First try ceilings that look worse today than the best 즉시 전력, so the visible number misleads.
+    const tiers = [[TRANSFER.gemPotential, true, true], [TRANSFER.gemPotential, true, false], [TRANSFER.gemPotential, false, false], [TRANSFER.gemPotentialFallback, false, false]] as const
+    for (const [min, half, behind] of tiers) {
+      const pool = shuffle(rng, ceilings(min, half).filter((x) => test(x.p) && (!behind || currentOverall(x.p) <= readyTop - TRANSFER.decoyLead)))
+      if (pool.length) return pool
+    }
+    return []
+  }
+  const gems = findIn(works)
   const wantPitcher = rng.next() < TRANSFER.gemPitcherShare
   const gem = gems.find((x) => (x.p.position === 'P') === wantPitcher) ?? gems[0]
-  // Decoys: lower ceilings that look better than the gem today (fallback: the most developed).
-  const decoyPool = bench.filter((x) => currentPotential(x.p) < TRANSFER.decoyMaxPotential)
-    .sort((a, b) => currentOverall(b.p) - currentOverall(a.p))
-  const better = gem ? decoyPool.filter((x) => currentOverall(x.p) >= currentOverall(gem.p) + TRANSFER.decoyLead) : []
-  const decoys = shuffle(rng, better.length >= TRANSFER.decoys ? better : decoyPool.slice(0, TRANSFER.decoys * 3))
-    .slice(0, TRANSFER.decoys)
-  return shuffle(rng, [...(gem ? [gem] : []), ...decoys]).map((x) => ({ playerId: x.p.id, schoolId: x.s.id }))
+  const trap = findIn(stalls).find((x) => x !== gem)
+  // 즉시 전력: a lower ceiling that looks better than both high ceilings today (fallback: the most developed).
+  const highNow = Math.max(...[gem, trap].filter(Boolean).map((x) => currentOverall(x!.p)), 0)
+  const better = readyPool.filter((x) => currentOverall(x.p) >= highNow + TRANSFER.decoyLead)
+  const ready = shuffle(rng, better.length ? better : readyPool.slice(0, 3))[0]
+  const picked: { x: { p: Player; s: School }; kind: TransferKind }[] = []
+  if (gem) picked.push({ x: gem, kind: 'gem' })
+  if (trap) picked.push({ x: trap, kind: 'trap' })
+  if (ready) picked.push({ x: ready, kind: 'ready' })
+  return shuffle(rng, picked).map(({ x, kind }) => ({ playerId: x.p.id, schoolId: x.s.id, kind, rumor: rumorFor(createRng(hashString(`rumor:${state.runSeed}:${state.monthIndex}:${x.p.id}`)), x.p) }))
 }
 
 /** The open window's offers with their players and schools, for the scout screen. */
-export function transferOffers(state: GameState): { player: Player; school: School }[] {
+export function transferOffers(state: GameState): { player: Player; school: School; kind?: TransferKind; rumor?: string }[] {
   return (state.transferOffers ?? []).flatMap((o) => {
     const school = state.schools.find((s) => s.id === o.schoolId)
     const player = school?.players.find((p) => p.id === o.playerId)
-    return player && school ? [{ player, school }] : []
+    return player && school ? [{ player, school, kind: o.kind, rumor: o.rumor }] : []
   })
 }
 
@@ -274,6 +297,26 @@ const ageGrow = (p: Player, month: Month) => {
 }
 
 // ── New game ────────────────────────────────────────────────
+
+/**
+ * The conversion tutorial player (§4.7) gets a March scene that points at the better group in
+ * behavior only. His other-group potentials stay locked until the manager looks (observation or ad).
+ */
+function tutorialHint(existing: Player[]): Clue[] {
+  const gap = (p: Player) => gradeIndex(potentialGrade(currentPotential(p))) - gradeIndex(potentialGrade(bestOtherPotential(p).value))
+  const p = existing.find((x) => x.schoolYear === 2 && x.position !== 'P' && gap(x) >= 2)
+  if (!p) return []
+  const to = bestOtherPotential(p).pos
+  const group = groupOf(to)
+  return [{ runYear: 1, month: 3, playerId: p.id, text: `${p.name}: ${TUTORIAL_SCENES[group as keyof typeof TUTORIAL_SCENES]}` }]
+}
+
+const TUTORIAL_SCENES = {
+  C: '불펜에서 투수 공을 대신 받아 주는데, 미트 소리가 남달랐다. 2루 송구도 곧게 뻗었다',
+  IF: '내야 펑고를 대신 받아 주는데, 첫발이 빠르고 송구가 정확했다',
+  OF: '외야 뜬공을 끝까지 쫓아가 잡더니, 홈까지 한 번에 던졌다',
+  P: '캐치볼을 하는데 공 끝이 살아서 들어왔다',
+} as const
 
 export function newGame(dateSeed: number, runSeed: number): GameState {
   const rng = createRng(deriveSeed(runSeed, 0x1))
@@ -322,7 +365,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     rank: {},
     draftHistory: [],
     alumni: [],
-    clues: [],
+    clues: tutorialHint(existing),
     reports: [],
     bestResult: {},
     discovery: {},
@@ -565,6 +608,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const l = lineups.get(s.id)!
     for (const p of s.players) {
       const play = playOf(p)
+      // 개선 4: the recommended focus is applied by default; the manager can take it over per player.
+      if (s.isUser && !p.manualFocus) p.focus = recommendedFocus(p)
       const gains = applyMonthlyGrowth(p, {
         month, starter: isRegular(p), play,
         statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined,

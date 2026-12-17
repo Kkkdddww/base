@@ -11,7 +11,7 @@ import {
   acceptTransfer, advanceMonth, chooseFreshmen, currentMonth, isEligible, lineupFor, newGame as rawNewGame, RUN_MONTHS, transferOffers,
   userSchool, type GameState,
 } from './season.ts'
-import { TRANSFER } from './constants.ts'
+import { POSITION_LABEL, TRANSFER } from './constants.ts'
 import { startersOf, autoLineup } from './school.ts'
 import { teamStrength } from './strength.ts'
 import { roundRobinPairs } from './tournament.ts'
@@ -133,13 +133,14 @@ describe('보이는 숫자가 전부는 아니다', () => {
     expect(diff / 6).toBeGreaterThan(2) // ~3 at 6 seeds; conversions and focus add more (Appendix B-3)
   })
 
-  it('training in the recommended direction adds strength on top of picking by ceiling', { timeout: 60_000 }, () => {
+  it('training in the recommended direction (now the default) adds strength over no direction', { timeout: 60_000 }, () => {
     let diff = 0
     for (let seed = 1; seed <= 6; seed++) {
       const strength = (focus: boolean) => {
         const s = newGame(DATE + seed, seed * 31, pickByPotential)
         while (s.monthIndex < 29) {
-          if (focus) for (const p of userSchool(s).players) p.focus = recommendedFocus(p)
+          // 개선 4: the recommended focus is applied by default; "no direction" is a manual choice.
+          if (!focus) for (const p of userSchool(s).players) { p.manualFocus = true; p.focus = [] }
           step(s, pickByPotential)
         }
         return teamStrength(lineupFor(s, userSchool(s))).total
@@ -299,33 +300,40 @@ describe('tiers stay apart (§7.3 "명문은 꾸준하다")', () => {
 })
 
 describe('전학 (§7.4, v0.1 simple version)', () => {
-  it('a window opens only for January and August, with one high ceiling and decoys', { timeout: 60_000 }, () => {
+  it('a window opens only for January and August, with a real gem, a trap and a ready player', { timeout: 60_000 }, () => {
     const s = newGame(DATE, 21)
     let windows = 0
-    let decoyLooksBetter = 0
+    let readyLooksBetter = 0
+    let trapLooksAsHigh = 0
     while (!s.finished) {
       const { month } = currentMonth(s)
       if (s.transferOffers) {
         windows++
         expect([1, 8]).toContain(month)
         const offers = transferOffers(s)
-        expect(offers).toHaveLength(1 + TRANSFER.decoys)
-        const gems = offers.filter((o) => currentPotential(o.player) >= TRANSFER.gemPotential)
-        expect(gems).toHaveLength(1)
+        expect(offers).toHaveLength(TRANSFER.size)
+        expect(offers.map((o) => o.kind).sort()).toEqual(['gem', 'ready', 'trap'])
+        const by = (k: string) => offers.find((o) => o.kind === k)!
+        const gem = by('gem').player, trap = by('trap').player, ready = by('ready').player
+        expect(gem.effort).toBeGreaterThanOrEqual(TRANSFER.gemEffortMin)
+        expect(trap.effort <= TRANSFER.trapEffortMax || (trap.mental < TRANSFER.trapMentalBelow && trap.effort <= TRANSFER.trapWeakMentalEffortMax)).toBe(true)
+        expect(currentPotential(ready)).toBeLessThan(TRANSFER.decoyMaxPotential)
         for (const o of offers) {
           expect(o.school.isUser).toBe(false)
           expect(o.player.schoolYear).toBeLessThanOrEqual(2)
           expect(startersOf(autoLineup(o.school.players)).has(o.player.id)).toBe(false)
-          if (o !== gems[0]) expect(currentPotential(o.player)).toBeLessThan(TRANSFER.decoyMaxPotential)
+          expect(o.rumor).toBeTruthy()
         }
-        if (offers.some((o) => o !== gems[0] && currentOverall(o.player) > currentOverall(gems[0].player))) decoyLooksBetter++
+        if (currentOverall(ready) > Math.max(currentOverall(gem), currentOverall(trap))) readyLooksBetter++
+        if (currentPotential(trap) >= currentPotential(gem) - 3) trapLooksAsHigh++
       } else {
         expect([1, 8]).not.toContain(month)
       }
       step(s)
     }
     expect(windows).toBe(6)
-    expect(decoyLooksBetter).toBeGreaterThanOrEqual(5) // the ceiling is not also the best player today
+    expect(readyLooksBetter).toBeGreaterThanOrEqual(4) // usually the ceilings are not also the best players today
+    expect(trapLooksAsHigh).toBeGreaterThanOrEqual(2) // potential alone doesn't tell the gem from the trap
   })
 
   it('taking a player moves them, closes the window and benches them for 3 months', () => {
@@ -432,5 +440,31 @@ describe('graduation and careers (고도화 5단계)', () => {
       expect(lines).toHaveLength(4)
       if (d.pick === null) expect(lines[3]).toContain(d.path!)
     }
+  })
+})
+
+describe('전향 정보 (개선 3)', () => {
+  it('the tutorial player gets a March scene in behavior only, with no position named', () => {
+    for (const seed of [1, 2, 3]) {
+      const s = newGame(DATE, seed)
+      const hint = s.clues.find((c) => c.month === 3 && c.runYear === 1)
+      expect(hint).toBeTruthy()
+      const p = userSchool(s).players.find((x) => x.id === hint!.playerId)!
+      expect(p.schoolYear).toBe(2)
+      expect(hint!.text).not.toContain(POSITION_LABEL[bestOtherPotential(p).pos])
+    }
+  })
+})
+
+describe('추천 훈련 자동 (개선 4)', () => {
+  it('applies the recommended focus each month unless the manager took it over', () => {
+    const s = newGame(DATE, 4)
+    const [a, b] = userSchool(s).players.filter((p) => p.position !== 'P')
+    b.manualFocus = true
+    b.focus = ['speed']
+    advanceMonth(s)
+    expect(a.focus.length).toBe(2)
+    expect(a.manualFocus).toBeFalsy()
+    expect(b.focus).toEqual(['speed'])
   })
 })

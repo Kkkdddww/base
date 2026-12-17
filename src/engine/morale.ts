@@ -169,11 +169,24 @@ export function tournamentMorale(team: readonly Player[], good: boolean, bad: bo
   }
 }
 
-/** Position change chosen by the manager: a matching wish is fulfilled later; the shy resent others. */
+/**
+ * Position change chosen by the manager. A wished move lifts him now (the goal pays off later too);
+ * an unwished one stings by personality, more for a move out of his group; a second change while
+ * still adapting stings everyone (so positions can't be shuffled freely).
+ */
 export function conversionMorale(p: Player, to: Position): void {
+  const C = MORALE.conversion
   const g = p.goal
-  const wished = g?.id === 'convert' && g.target === groupOf(to)
-  if (!wished && is(p, 'shy')) addMorale(p, -1)
+  if (g?.id === 'convert' && g.target === groupOf(to) && g.state === 'open') {
+    addMorale(p, C.wished)
+    return
+  }
+  let d = p.adaptation ? C.again : 0
+  const otherGroup = p.position === 'DH' || to === 'DH' ? false : groupOf(p.position) !== groupOf(to)
+  if (is(p, 'shy')) d += C.shy
+  if (is(p, 'fragile') && otherGroup) d += C.fragile
+  if (is(p, 'competitor') && otherGroup) d += C.competitor
+  if (d) addMorale(p, d)
 }
 
 /** Players unhappy enough to ask for a talk (감독실 "챙겨야 할 선수", 불만 badge). */
