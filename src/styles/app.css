@@ -34,7 +34,7 @@
 }
 .btn-small {
   min-height: var(--touch-min); padding: 0 var(--space-4); border: 0; border-radius: 12px;
-  background: var(--color-bg); color: var(--color-text); font-weight: 600; cursor: pointer;
+  background: var(--color-bg); color: var(--color-text); font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0;
 }
 .btn-small--on { background: var(--color-primary-bg); color: var(--color-primary-strong); }
 .btn-primary:disabled, .btn-secondary:disabled { background: var(--color-line); color: var(--color-text-sub); cursor: default; }

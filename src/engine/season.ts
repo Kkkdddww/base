@@ -37,7 +37,7 @@ import {
 } from './tournament.ts'
 import type { FieldPos, Lineup, Month, Player, Position, SchoolYear, Stat, Tactics } from './types.ts'
 
-export const SAVE_VERSION = 4
+export const SAVE_VERSION = 5
 export const RUN_MONTHS = 36
 
 export interface GameSummary {

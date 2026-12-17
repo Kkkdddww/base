@@ -1,21 +1,20 @@
 // Decision balance simulation (밸런스 및 의사결정 개선, 2026-12-17). Not part of the normal run:
 // `SIM=1 npx vitest run src/engine/decision.sim.test.ts`. Results are written in CLAUDE.md §18.
 import { it } from 'vitest'
-import { PLAYING_TIME } from './constants.ts'
+import { PLAYING_TIME, POSITION_GROUP } from './constants.ts'
 import { talentView } from './discovery.ts'
 import { playOf } from './playtime.ts'
 import { nextCost, type FacilityId } from './facility.ts'
-import { recommendedFocus } from './growth.ts'
 import { trainingBlock } from './mastery.ts'
 import { moraleOf } from './personality.ts'
-import { bestOtherPotential, currentOverall, currentPotential, realization } from './player.ts'
+import { bestOtherPotential, currentOverall, currentPotential, potentialsByPosition, realization } from './player.ts'
 import { pickByCurrent, pickByPotential } from './school.ts'
 import {
   acceptTransfer, advanceMonth, bestResultText, buildFacility, canTalk, chooseFreshmen, convertPlayer, currentMonth, lineupFor,
   MONTH_INFO, newGame, observePlayer, talkTo, transferOffers, userSchool, type GameState,
 } from './season.ts'
 import { teamStrength } from './strength.ts'
-import type { Player } from './types.ts'
+import type { FieldPos, Player } from './types.ts'
 
 import { RUMORS } from './clues.ts'
 
@@ -34,11 +33,23 @@ interface Policy {
   toggle?: boolean
   /** Set the recommended focus every month (the old manual chore). */
   focus?: boolean
+  /** Conversion judged from every position (old hint) or only what the manager can see (개선 3). */
+  convert?: 'all' | 'visible'
 }
 
 const expected = (p: Player) => currentOverall(p) + (currentPotential(p) - currentOverall(p)) * realization(p)
 const CLUE: Record<string, number> = { hardWorker: 4, genius: 2, competitor: 1, leader: 0, shy: 0, fragile: -3 }
 const clueScore = (p: Player) => Math.max(currentPotential(p), bestOtherPotential(p).value) + (CLUE[p.personality ?? ''] ?? 0)
+
+/** Best other position within the player's own group (what the card shows before unlocking). */
+function bestVisible(p: Player): { pos: FieldPos | 'P'; value: number } {
+  let best: { pos: FieldPos | 'P'; value: number } = { pos: p.position as FieldPos, value: -1 }
+  for (const [pos, v] of Object.entries(potentialsByPosition(p)) as [FieldPos | 'P', number][]) {
+    if (pos === 'P' || pos === p.position || p.position === 'DH' || POSITION_GROUP[pos] !== POSITION_GROUP[p.position as FieldPos]) continue
+    if (v > best.value) best = { pos, value: v }
+  }
+  return best
+}
 
 function pickBy(s: GameState, how: Policy['pick']): string[] {
   const c = s.freshmanCandidates!
@@ -86,10 +97,10 @@ function run(seed: number, pol: Policy) {
     }
     if (pol.smart) {
       for (const p of own) {
-        if (pol.focus !== false) p.focus = recommendedFocus(p)
+        if (pol.focus === false) { p.manualFocus = true; p.focus = [] }
         p.talentFocus = (p.talents ?? []).map((t) => t.id).find((id) => trainingBlock(s.discovery, p, id) === null) ?? null
         if ((month === 3 || month === 12) && p.position !== 'P') {
-          const b = bestOtherPotential(p)
+          const b = pol.convert === 'all' || s.observation.revealed.includes(p.id) ? bestOtherPotential(p) : bestVisible(p)
           if (b.pos !== 'P' && b.value >= currentPotential(p) + 6) convertPlayer(s, p.id, b.pos)
         }
       }
@@ -190,5 +201,6 @@ it.skipIf(!RUN)('decision balance', () => {
     for (const facility of ['none', 'analysis', 'weight', 'indoor', 'field', 'rehab', 'order'] as const) out.push(table(`facility ${facility}`, { smart: true, facility }, N))
   }
   if (want('focus')) out.push(table('smart no-focus', { smart: true, focus: false }, N))
+  if (want('convert')) out.push(table('smart convert-all (old hint)', { smart: true, convert: 'all' }, N))
   console.log('\n' + out.join('\n'))
 }, 3600000)
