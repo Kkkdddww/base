@@ -3,7 +3,7 @@
 
 export type DecisionType =
   | 'position_change' | 'ace' | 'cleanup' | 'training' | 'starter' | 'transfer' | 'freshmen' | 'batting_order'
-  | 'observe' | 'talent_training' | 'closer' | 'pinch_hitter' | 'talk' | 'tactics'
+  | 'observe' | 'talent_training' | 'closer' | 'pinch_hitter' | 'talk' | 'tactics' | 'facility'
 
 /** Ad button placements (§11, plus the locked-position button on the player card §10). */
 export type AdPlacement =

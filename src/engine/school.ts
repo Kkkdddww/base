@@ -28,6 +28,8 @@ export interface School {
    * Set once when the school is created so it keeps its level year after year. 1 for the user.
    */
   quality: number
+  /** 발굴형 (고도화 7단계): finds its players' talents better than others. */
+  scouting?: boolean
   players: Player[]
 }
 

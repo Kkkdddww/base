@@ -176,7 +176,7 @@ function TacticsCard() {
         <button type="button" className={`btn-small ${!g.state.saveAce ? 'btn-small--on' : ''}`} aria-pressed={!g.state.saveAce} onClick={() => g.act((st) => { st.saveAce = false }, 'ace')}>매 경기 투입</button>
         <button type="button" className={`btn-small ${g.state.saveAce ? 'btn-small--on' : ''}`} aria-pressed={g.state.saveAce} onClick={() => g.act((st) => { st.saveAce = true }, 'ace')}>4강까지 아끼기</button>
       </div>
-      <p className="p faint">예선·본선·가을 대회에서 4강 전까지 두 번째 투수가 선발로 나가고, 에이스는 지치지 않은 채 4강과 결승을 맡는다.</p>
+      <p className="p faint">예선·본선·가을 대회에서 4강 전까지 두 번째 투수가 선발로 나가고, 에이스는 덜 지친 채 4강과 결승을 맡는다. 두 번째 투수가 에이스와 비슷할 때만 남는 장사다. 차이가 크면 초반에 떨어질 수 있다.</p>
     </section>
   )
 }

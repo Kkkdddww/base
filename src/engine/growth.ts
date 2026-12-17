@@ -23,6 +23,8 @@ export interface GrowthContext {
   statMultipliers?: Partial<Record<Stat, number>>
   /** Extra multiplier on every stat (morale, facilities). Default 1. */
   extra?: number
+  /** Extra per-stat multipliers on top of training (weight room). */
+  statExtra?: Partial<Record<Stat, number>>
 }
 
 const has = (list: readonly number[], m: number) => list.includes(m)
@@ -66,7 +68,7 @@ export function applyMonthlyGrowth(p: Player, ctx: GrowthContext): Partial<Recor
   const grow = <K extends Stat>(keys: readonly K[], values: Record<K, StatValue>) => {
     for (const k of keys) {
       const s = values[k]
-      const perStat = ctx.statMultipliers ? ctx.statMultipliers[k] ?? 1 : focusModifier(k, ctx.focus ?? p.focus)
+      const perStat = (ctx.statMultipliers ? ctx.statMultipliers[k] ?? 1 : focusModifier(k, ctx.focus ?? p.focus)) * (ctx.statExtra?.[k] ?? 1)
       const next = grownValue(s, r, base * perStat)
       gains[k] = next - s.cur
       s.cur = next

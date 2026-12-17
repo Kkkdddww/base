@@ -10,15 +10,19 @@ import { tickTraining, trainingMultipliers } from './mastery.ts'
 import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
-import { MORALE, RANK_POINTS, STARTING_ROSTER, TRANSFER } from './constants.ts'
+import { FACILITY, MORALE, RANK_POINTS, RIVALRY, STARTING_ROSTER, TRANSFER } from './constants.ts'
+import {
+  facilityGrowth, facilityStats, fatigueCarry, nextCost, noFacilities, observationBonus, type Facilities, type FacilityId,
+} from './facility.ts'
+import { simulateGame } from './game.ts'
 import {
   checkStandingGoals, chooseGoal, conversionMorale, failGoal, monthlyMorale, reachGoal, tournamentMorale,
 } from './morale.ts'
 import { addMorale, moraleGrowth } from './personality.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth, changePosition } from './growth.ts'
-import { currentOverall, currentPotential } from './player.ts'
-import { createRng, deriveSeed, shuffle } from './rng.ts'
+import { currentOverall, currentPotential, pitcherOverall } from './player.ts'
+import { createRng, deriveSeed, hashString, shuffle } from './rng.ts'
 import {
   aiFreshmen, assignRoles, autoLineup, recordBattery, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
   pickByCurrent, startersOf, type Region, type School,
@@ -34,7 +38,7 @@ export const SAVE_VERSION = 3
 export const RUN_MONTHS = 36
 
 export interface GameSummary {
-  tournament: TournamentId
+  tournament: TournamentId | 'rivalry'
   round: string
   opponent: string
   score: string
@@ -113,6 +117,12 @@ export interface GameState {
   discovery: DiscoveryBook
   /** This month's observation points and what has been learned besides talents (observation.ts). */
   observation: ObservationState
+  /** School facilities and the budget to build them (고도화 7단계). */
+  facilities: Facilities
+  budget: number
+  /** Regional rival (고도화 7단계) and our record against it, every game counted. */
+  rivalId: string
+  rivalRecord: { w: number; l: number }
   finished: boolean
 }
 
@@ -248,10 +258,12 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
   const best = cands.filter((p) => pickByCurrent(cands).includes(p.id))
   const schools = createSchools(runSeed, [...existing, ...best], ageGrow)
   userOf(schools).players = existing
+  const rivalId = pickRival(schools)
+  markScoutingSchools(schools, runSeed, rivalId)
   // Aging AI rosters used the growth function, which logs careers; start everyone clean.
   // Upperclassmen of AI schools have been through earlier yearly evaluations (years 0, -1).
   for (const s of schools) if (!s.isUser) for (const p of s.players) {
-    for (let y = 1; y < p.schoolYear; y++) aiEvaluate(p, s.tier, 1 - y)
+    for (let y = 1; y < p.schoolYear; y++) aiEvaluate(p, s.tier, 1 - y, s.scouting ? RIVALRY.scoutingBonus : 0)
   }
   for (const s of schools) for (const p of s.players) {
     p.career.monthsStarter = 0
@@ -288,6 +300,10 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     bestResult: {},
     discovery: {},
     observation: newObservation(0, 1),
+    facilities: noFacilities(),
+    budget: 0,
+    rivalId,
+    rivalRecord: { w: 0, l: 0 },
     finished: false,
   }
   updateRanks(state)
@@ -297,7 +313,10 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
 // ── Lineups ─────────────────────────────────────────────────
 
 export function lineupFor(state: GameState, s: School): Lineup {
-  if (!s.isUser) return { ...assignRoles(autoLineup(s.players), s.players, aiKnows), tactics: schoolTactics(s) }
+  if (!s.isUser) {
+    const l = assignRoles(autoLineup(s.players), s.players, aiKnows)
+    return { ...l, tactics: schoolTactics(s, l) }
+  }
   const eligible = s.players.filter((p) => isEligible(state, p))
   const l = assignRoles(
     autoLineup(eligible, state.aceId ?? undefined, state.pinnedStarters), eligible,
@@ -311,17 +330,50 @@ export function lineupFor(state: GameState, s: School): Lineup {
   return l
 }
 
-/** AI schools play to their color (고도화 6·7단계): 발야구 runs, 수비 야구 bunts, 투수 왕국 lets its starter go long. */
-export function schoolTactics(s: School): Tactics {
+/** The rival: the strongest 강호 of our region (a school a step above, never a 명문). */
+function pickRival(schools: School[]): string {
+  const user = userOf(schools)
+  const local = schools.filter((s) => !s.isUser && s.region === user.region)
+  const pool = local.filter((s) => s.tier === 'strong')
+  const strength = (s: School) => teamStrength(autoLineup(s.players)).total
+  return [...(pool.length ? pool : local)].sort((a, b) => strength(b) - strength(a))[0].id
+}
+
+/** One 발굴형 school per region, by a seeded pick (not the main RNG). */
+function markScoutingSchools(schools: School[], runSeed: number, rivalId: string): void {
+  for (const region of new Set(schools.map((s) => s.region))) {
+    const pool = schools.filter((s) => s.region === region && !s.isUser && s.id !== rivalId)
+    pool[hashString(`scouting:${runSeed}:${region}`) % pool.length].scouting = true
+  }
+}
+
+/** Build the next level of a facility with the budget. */
+export function buildFacility(state: GameState, id: FacilityId): void {
+  const cost = nextCost(state.facilities, id)
+  if (cost === null || state.budget < cost) throw new Error('cannot build')
+  state.budget -= cost
+  state.facilities[id]++
+  // The analysis room helps this month already.
+  if (id === 'analysis') state.observation.points += FACILITY.analysis
+}
+
+/**
+ * AI schools play to their color (고도화 6·7단계) when their players suit it: 발야구 runs if the
+ * lineup is quick, 수비 야구 bunts, 투수 왕국 lets a clearly better ace go long. AI schools never
+ * save the ace (measured: it only cost the strong schools early rounds).
+ */
+export function schoolTactics(s: School, l: Lineup): Tactics {
+  const speed = l.batters.reduce((a, p) => a + p.bat.speed.cur, 0) / Math.max(1, l.batters.length)
+  const pen = l.bullpen.slice(0, 2)
+  const penAvg = pen.reduce((a, p) => a + pitcherOverall(p), 0) / Math.max(1, pen.length)
   switch (s.color) {
-    case 'running': return { offense: 'running', pitching: 'normal' }
+    case 'running': return { offense: speed >= AI_TACTICS.runningSpeed ? 'running' : 'swing', pitching: 'normal' }
     case 'defense': return { offense: 'smallBall', pitching: 'normal' }
-    case 'pitching': return { offense: 'swing', pitching: 'long' }
+    case 'pitching': return { offense: 'swing', pitching: pitcherOverall(l.ace) >= penAvg + AI_TACTICS.longLead ? 'long' : 'normal' }
     default: return { offense: 'swing', pitching: 'normal' }
   }
 }
-/** Deep staffs save their ace for the semifinal and final. */
-const AI_SAVES_ACE: readonly string[] = ['elite', 'strong']
+const AI_TACTICS = { runningSpeed: 55, longLead: 5 } as const
 
 // ── Ranking (§7.3) ──────────────────────────────────────────
 
@@ -369,8 +421,10 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   // ② Games.
   const lineups = new Map(state.schools.map((s) => [s.id, lineupFor(state, s)]))
   const entries = new Map<string, Entry>(state.schools.map((s) => [s.id, {
-    school: s, lineup: lineups.get(s.id)!, saveAce: s.isUser ? state.saveAce : AI_SAVES_ACE.includes(s.tier),
+    school: s, lineup: lineups.get(s.id)!, saveAce: s.isUser && state.saveAce,
+    ...(s.isUser ? { fatigueCarry: fatigueCarry(state.facilities) } : {}),
   }]))
+  const pointsBefore = state.points[user.id] ?? 0
   const book: TournamentBook = { points: state.points, userGames: [], userHighlights: [] }
   const tournament = MONTH_INFO[month].tournament
   if (tournament) playTournamentMonth(state, rng, book, entries, month, runYear, report)
@@ -383,6 +437,29 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   }))
   report.highlights = userHighlights(book).map((h) => h.text)
   if (tournament) updateRanks(state)
+  // Budget: a little every month, more for results (고도화 7단계).
+  state.budget += FACILITY.monthlyIncome + FACILITY.perRankPoint * ((state.points[user.id] ?? 0) - pointsBefore)
+  // Rival games (official ones this month, and the November 정기전).
+  const rival = state.schools.find((x) => x.id === state.rivalId)
+  if (rival) {
+    const vsRival = book.userGames.filter((g) => g.opponent === rival.name)
+    if (month === 11) {
+      const r = simulateGame(createRng(deriveSeed(state.runSeed, 3000 + state.monthIndex)), lineups.get(user.id)!, lineups.get(rival.id)!, { official: true })
+      vsRival.push({ tournament: 'league', round: '정기전', opponent: rival.name, home: true, result: r, won: r.winner === 'home' })
+      report.games.push({ tournament: 'rivalry', round: '라이벌 정기전', opponent: rival.name, score: `${r.score.home}:${r.score.away}`, won: r.winner === 'home' })
+    }
+    for (const g of vsRival) {
+      if (g.won) state.rivalRecord.w++
+      else state.rivalRecord.l++
+    }
+    if (vsRival.some((g) => g.won)) {
+      for (const p of user.players) addMorale(p, 1)
+      report.lines.push(`라이벌 ${rival.name}을 꺾었다 (통산 ${state.rivalRecord.w}승 ${state.rivalRecord.l}패)`)
+    } else if (vsRival.length > 0) {
+      tournamentMorale(user.players, false, true)
+      report.lines.push(`라이벌 ${rival.name}에게 졌다 (통산 ${state.rivalRecord.w}승 ${state.rivalRecord.l}패)`)
+    }
+  }
 
   // Watching our official games is free evidence for hidden talents (observation.ts).
   const seen = gameEvidence(
@@ -440,7 +517,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
       applyMonthlyGrowth(p, {
         month, starter: starters.has(p.id),
         statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined,
-        extra: s.isUser ? moraleGrowth(p) : undefined,
+        extra: s.isUser ? moraleGrowth(p) * facilityGrowth(state.facilities, month, starters.has(p.id)) : undefined,
+        statExtra: s.isUser ? facilityStats(state.facilities) : undefined,
       })
       if (s.isUser) {
         const up = tickTraining(state.discovery, p)
@@ -490,7 +568,13 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     const gone = state.draftHistory.filter((d) => d.runYear === runYear && d.pick === null)
     if (gone.length > 0) report.lines.push(`진로 정리: ${gone.map((d) => `${d.name} ${d.path ?? '대학 진학'}`).join(', ')}`)
   }
-  if (month === 12) report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
+  if (month === 12) {
+    report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
+    if (rival && state.rank[user.id] < state.rank[rival.id]) {
+      rival.quality += RIVALRY.qualityBump
+      report.lines.push(`라이벌 ${rival.name}보다 높은 순위로 마쳤다. ${rival.name}이 이를 갈며 선수 모집에 나섰다`)
+    }
+  }
 
   state.monthIndex++
   state.finished = state.monthIndex >= RUN_MONTHS
@@ -504,7 +588,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   if (month === 2 && !state.finished) {
     for (const p of user.players) failGoal(p)
     // AI schools evaluate their players before the year turns over (§15.3).
-    for (const s of state.schools) if (!s.isUser) for (const p of s.players) aiEvaluate(p, s.tier, runYear)
+    for (const s of state.schools) if (!s.isUser) for (const p of s.players) aiEvaluate(p, s.tier, runYear, s.scouting ? RIVALRY.scoutingBonus : 0)
     for (const s of state.schools) {
       for (const p of s.players) p.schoolYear = Math.min(3, p.schoolYear + 1) as SchoolYear
       if (!s.isUser) s.players.push(...aiFreshmen(rng, s))
@@ -516,7 +600,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     state.aceId = null
     state.battingOrder = null
   }
-  if (!state.finished) refreshObservation(state.observation, state.monthIndex, currentMonth(state).runYear)
+  if (!state.finished) refreshObservation(state.observation, state.monthIndex, currentMonth(state).runYear, observationBonus(state.facilities))
   state.rngState = rng.state()
   state.reports.push(report)
   if (state.reports.length > RUN_MONTHS) state.reports.shift()

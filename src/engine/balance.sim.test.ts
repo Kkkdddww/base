@@ -8,12 +8,15 @@ import { talentView } from './discovery.ts'
 import { changePosition, recommendedFocus } from './growth.ts'
 import { trainingBlock } from './mastery.ts'
 import { bestOtherPotential, currentPotential } from './player.ts'
+import { buildFacility, canTalk, convertPlayer, talkTo } from './season.ts'
+import { nextCost } from './facility.ts'
+import { moraleOf } from './personality.ts'
 import { acceptTransfer, advanceMonth, chooseFreshmen, currentMonth, lineupFor, newGame, observePlayer, transferOffers, userSchool, bestResultText } from './season.ts'
 import { pickByCurrent, pickByPotential } from './school.ts'
 import { teamStrength } from './strength.ts'
 
 const TOT: Record<string, number[]> = {}
-function run(seed: number, smart: boolean, drill = true) {
+function run(seed: number, smart: boolean, drill = true, manage = false) {
   const s = newGame(20261217, seed)
   let holders = 0, str3 = 0
   while (!s.finished) {
@@ -33,8 +36,16 @@ function run(seed: number, smart: boolean, drill = true) {
         p.talentFocus = drill ? (p.talents ?? []).map((t) => t.id).find((id) => trainingBlock(s.discovery, p, id) === null) ?? null : null
         if ((month === 3 || month === 12) && p.position !== 'P') {
           const b = bestOtherPotential(p)
-          if (b.pos !== 'P' && b.value >= currentPotential(p) + 6) changePosition(p, b.pos, month)
+          if (b.pos !== 'P' && b.value >= currentPotential(p) + 6) { if (manage) convertPlayer(s, p.id, b.pos); else changePosition(p, b.pos, month) }
         }
+      }
+      if (manage) {
+        // Build in this order whenever the budget allows; talk to the unhappy. (Saving the ace measured worse.)
+        for (const id of ['analysis', 'weight', 'indoor', 'field', 'rehab'] as const) {
+          const c = nextCost(s.facilities, id)
+          if (c !== null && s.budget >= c) buildFacility(s, id)
+        }
+        for (const p of own) if (moraleOf(p) <= -2 && canTalk(s, p.id)) talkTo(s, p.id)
       }
       const open = (id: string) => (s.discovery[id]?.leads ?? []).some((l) => !l.closed && l.stage >= 1 && l.stage < 3)
       const order = [...userSchool(s).players].sort((a, b) => Number(open(b.id)) - Number(open(a.id)) || (s.observation.looks[a.id] ?? 0) - (s.observation.looks[b.id] ?? 0))
@@ -71,11 +82,11 @@ it.skipIf(!RUN)('talent balance simulation', () => {
   const T = TALENT as unknown as { oneChance: number; twoChance: number }
   for (const [one, two] of [[0.2, 0.03]]) {
     T.oneChance = one; T.twoChance = two
-    for (const [smart, drill] of [[true, true], [false, false]] as const) {
-      const rs = Array.from({ length: 60 }, (_, i) => run(1000 + i, smart, drill))
+    for (const [smart, drill, manage, n] of [[true, true, true, 60], [true, true, false, 60], [false, false, false, 120]] as const) {
+      const rs = Array.from({ length: n }, (_, i) => run(1000 + i, smart, drill, manage))
       const avg = (k: keyof typeof rs[0]) => rs.reduce((a, r) => a + r[k], 0) / rs.length
-      out.push(`${one + two} ${smart ? (drill ? 'smart+drill' : 'smart') : 'naive'} drafted ${avg('drafted').toFixed(1)} holders ${avg('holders').toFixed(1)} found/run ${avg('found').toFixed(1)} str3 ${avg('str3').toFixed(1)} nat ${(avg('nat') * 100).toFixed(0)}% champ ${(avg('champ') * 100).toFixed(0)}%`)
+      out.push(`${one + two} ${smart ? (drill ? 'smart+drill' : 'smart') : 'naive'}${manage ? '+manage' : ''} drafted ${avg('drafted').toFixed(1)} holders ${avg('holders').toFixed(1)} found/run ${avg('found').toFixed(1)} str3 ${avg('str3').toFixed(1)} nat ${(avg('nat') * 100).toFixed(0)}% champ ${(avg('champ') * 100).toFixed(0)}%`)
     }
   }
-  throw new Error('\n' + out.join('\n') + '\n' + JSON.stringify(TOT))
+  throw new Error('\n' + out.join('\n'))
 }, 600000)

@@ -20,6 +20,8 @@ export interface Entry {
   fatigue?: Record<string, number>
   /** 에이스 아끼기 (고도화 6단계): knockout rounds before the semifinal start the next-best pitcher. */
   saveAce?: boolean
+  /** Share of fatigue carried to the next knockout game (재활 시설). Default FATIGUE.carry. */
+  fatigueCarry?: number
 }
 
 export interface UserGame {
@@ -76,7 +78,7 @@ export function playMatch(
     // Back-to-back knockout games: fatigue carries over; 고무팔 takes less of it.
     for (const e of [home, away]) {
       const f = (e.fatigue ??= {})
-      for (const id of Object.keys(f)) f[id] *= FATIGUE.carry
+      for (const id of Object.keys(f)) f[id] *= e.fatigueCarry ?? FATIGUE.carry
       const ace = lineups.get(e)!.ace
       const outs = result.pitching[ace.id]?.outs ?? 0
       f[ace.id] = Math.min(1, (f[ace.id] ?? 0) + (outs / 27) * FATIGUE.perGame * fatigueGain(ace))

@@ -3,11 +3,12 @@
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
 import { monthOfSchoolYear } from '../../engine/calendar.ts'
-import { TRANSFER } from '../../engine/constants.ts'
+import { SCHOOL_COLOR_LABEL, TRANSFER } from '../../engine/constants.ts'
+import { FACILITIES, FACILITY_IDS, nextCost } from '../../engine/facility.ts'
 import { wantsTalk } from '../../engine/morale.ts'
 import { currentGrade } from '../../engine/player.ts'
 import {
-  currentMonth, isEligible, lineupFor, MONTH_INFO, userSchool, type MonthReport,
+  buildFacility, currentMonth, isEligible, lineupFor, MONTH_INFO, userSchool, type GameState, type MonthReport,
 } from '../../engine/season.ts'
 import { teamStrength } from '../../engine/strength.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
@@ -116,6 +117,9 @@ export function Office() {
         </section>
       )}
 
+      <RivalCard />
+      <FacilityCard />
+
       {analysis && <OpponentSheet onClose={() => setAnalysis(false)} />}
     </main>
   )
@@ -190,13 +194,73 @@ function OpponentSheet({ onClose }: { onClose: () => void }) {
       <ul className="list-plain">
         {rows.map(({ x, v }) => (
           <li key={x.id} className="spread" style={x.isUser ? { fontWeight: 800, color: 'var(--color-primary-strong)' } : undefined}>
-            <span>{x.name} <span className="faint">{s.rank[x.id] ?? '-'}위</span></span>
+            <span>{x.name} <span className="faint">{s.rank[x.id] ?? '-'}위 · {styleOf(s, x.id)}</span></span>
             <span>{currentGrade(v)} · {v.toFixed(0)}</span>
           </li>
         ))}
       </ul>
       <button type="button" className="btn-primary" onClick={onClose}>닫기</button>
     </Sheet>
+  )
+}
+
+/** "투수 왕국", plus 라이벌 / 발굴형 tags. */
+function styleOf(s: GameState, id: string): string {
+  const x = s.schools.find((y) => y.id === id)!
+  if (x.isUser) return '우리 학교'
+  return [SCHOOL_COLOR_LABEL[x.color], x.scouting && '발굴형', x.id === s.rivalId && '라이벌'].filter(Boolean).join(' · ')
+}
+
+/** 지역 라이벌 (고도화 7단계). */
+function RivalCard() {
+  const { state: s } = useRun()
+  const rival = s.schools.find((x) => x.id === s.rivalId)
+  if (!rival) return null
+  const user = userSchool(s)
+  const { w, l } = s.rivalRecord
+  return (
+    <section className="card stack">
+      <div className="spread">
+        <h2 className="h2">라이벌 · {rival.name}</h2>
+        <span className="muted">{w}승 {l}패</span>
+      </div>
+      <p className="p muted">{styleOf(s, rival.id)} · 전국 {s.rank[rival.id]}위 (우리 {s.rank[user.id]}위)</p>
+      <p className="p faint">이기면 선수단 사기가 오른다. 매년 11월 정기전이 있고, 시즌을 라이벌보다 높은 순위로 마치면 라이벌도 선수 모집에 힘을 쏟는다.</p>
+    </section>
+  )
+}
+
+/** 학교 시설 (고도화 7단계): budget from every month and from results. */
+function FacilityCard() {
+  const g = useRun()
+  const s = g.state
+  return (
+    <section className="card stack">
+      <div className="spread">
+        <h2 className="h2">학교 시설</h2>
+        <span className="muted">지원금 {s.budget}</span>
+      </div>
+      <p className="p faint">지원금은 매달 조금씩, 대회에서 순위 점수를 딸 때마다 더 들어온다.</p>
+      <ul className="list-plain">
+        {FACILITY_IDS.map((id) => {
+          const level = s.facilities[id]
+          const cost = nextCost(s.facilities, id)
+          return (
+            <li key={id} className="stack" style={{ gap: 4 }}>
+              <div className="spread">
+                <span><b>{FACILITIES[id].name}</b> <span className="faint">{level === 0 ? '없음' : `${level}단계`}</span></span>
+                {cost !== null && (
+                  <button type="button" className="btn-small" disabled={s.budget < cost} onClick={() => g.act((st) => buildFacility(st, id), 'facility')}>
+                    {level === 0 ? '짓기' : '확장'} · {cost}
+                  </button>
+                )}
+              </div>
+              <span className="faint">{FACILITIES[id].effect(Math.max(1, level === 0 ? 1 : cost === null ? level : level + 1))}{level > 0 && cost !== null ? ' (확장 후)' : level === 0 ? ' (지으면)' : ''}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

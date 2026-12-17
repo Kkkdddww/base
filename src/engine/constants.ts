@@ -439,3 +439,29 @@ export const TACTICS = {
   starterMaxLong: 9,
   starterMinQuick: 4,
 } as const
+
+/** School facilities (고도화 7단계, facility.ts). Built with the school's budget; user's school only. */
+export const FACILITY = {
+  maxLevel: 2,
+  /** Cost of level 1 and level 2. */
+  cost: [12, 24],
+  /** Budget income: every month, plus every national-rank point the team earns. */
+  monthlyIncome: 2,
+  perRankPoint: 1,
+  /** Per level. */
+  field: 0.1, // bench growth ×0.8 → 0.9 → 1.0
+  indoor: 0.15, // winter months ×(1 + 0.15 per level) on top of ×1.3
+  weight: 0.12, // power and velocity growth ×(1 + 0.12 per level)
+  rehab: 0.1, // tournament fatigue carried to the next game 0.5 → 0.4 → 0.3
+  analysis: 1, // observation points +1 per level
+} as const
+
+/** Regional rival and school styles (고도화 7단계). */
+export const RIVALRY = {
+  /** The rival's recruiting quality rises this much when we finish a season above it. */
+  qualityBump: 0.02,
+  /** One school per region finds talent well (발굴형): AI talent recognition + this. */
+  scoutingBonus: 0.3,
+} as const
+
+export const SCHOOL_COLOR_LABEL = { pitching: '투수 왕국', hitting: '타격 학교', running: '발야구', defense: '수비 야구' } as const

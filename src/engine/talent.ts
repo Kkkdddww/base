@@ -169,10 +169,10 @@ export const roleLocked = (id: TalentId, p: Player): boolean =>
  * noticed with a chance by school tier and difficulty, lower when the role hides it. Seeded by
  * player, talent and year, so it does not touch the main random stream. Once known, always known.
  */
-export function aiEvaluate(p: Player, tier: keyof typeof AI_SCOUTING.base, year: number): void {
+export function aiEvaluate(p: Player, tier: keyof typeof AI_SCOUTING.base, year: number, bonus = 0): void {
   for (const t of p.talents ?? []) {
     if (p.aiKnown?.includes(t.id)) continue
-    const chance = AI_SCOUTING.base[tier] * AI_SCOUTING.difficulty[t.difficulty - 1] * (roleLocked(t.id, p) ? AI_SCOUTING.roleLocked : 1)
+    const chance = (AI_SCOUTING.base[tier] + bonus) * AI_SCOUTING.difficulty[t.difficulty - 1] * (roleLocked(t.id, p) ? AI_SCOUTING.roleLocked : 1)
     if (createRng(hashString(`ai:${p.id}:${t.id}:${year}`)).next() < chance) (p.aiKnown ??= []).push(t.id)
   }
 }
