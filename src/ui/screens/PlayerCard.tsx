@@ -14,6 +14,7 @@ import { ALL_POSITIONS, gradeNow, gradePot, openPositions } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer, isOwn } from '../players.ts'
+import { TalentCard } from './TalentCard.tsx'
 
 export function PlayerCard({ id }: { id: string }) {
   const g = useRun()
@@ -34,7 +35,7 @@ export function PlayerCard({ id }: { id: string }) {
 
   const own = isOwn(s, p.id)
   const isOffer = transferOffers(s).some((o) => o.player.id === p.id)
-  const unlocked = g.save.unlocked.includes(p.id)
+  const unlocked = g.save.unlocked.includes(p.id) || s.observation.revealed.includes(p.id)
   const open = openPositions(p)
   const pots = potentialsByPosition(p)
   const { month } = currentMonth(s)
@@ -68,6 +69,8 @@ export function PlayerCard({ id }: { id: string }) {
 
   const pinned = s.pinnedStarters.includes(p.id)
   const ace = s.aceId === p.id
+  const closer = s.closerId === p.id
+  const pinch = s.pinchHitterId === p.id
 
   return (
     <main className="app app--bare stack-lg">
@@ -129,6 +132,8 @@ export function PlayerCard({ id }: { id: string }) {
         })}
       </section>
 
+      <TalentCard p={p} own={own} />
+
       {own && <GrowthCard p={p} />}
 
       {own && (
@@ -152,17 +157,34 @@ export function PlayerCard({ id }: { id: string }) {
         <section className="card stack">
           <h2 className="h2">기용</h2>
           {pitcher ? (
-            <button type="button" className={`btn-small ${ace ? 'btn-small--on' : ''}`} aria-pressed={ace}
-              onClick={() => g.act((st) => { st.aceId = ace ? null : p.id }, 'ace')}>
-              {ace ? '에이스 지정됨 · 해제' : '에이스로 지정'}
-            </button>
+            <div className="toggle-chips">
+              <button type="button" className={`btn-small ${ace ? 'btn-small--on' : ''}`} aria-pressed={ace}
+                onClick={() => g.act((st) => { st.aceId = ace ? null : p.id; if (st.closerId === p.id) st.closerId = null }, 'ace')}>
+                {ace ? '에이스 지정됨 · 해제' : '에이스로 지정'}
+              </button>
+              <button type="button" className={`btn-small ${closer ? 'btn-small--on' : ''}`} aria-pressed={closer} disabled={ace}
+                onClick={() => g.act((st) => { st.closerId = closer ? null : p.id }, 'closer')}>
+                {closer ? '마무리 지정됨 · 해제' : '마무리로 지정'}
+              </button>
+            </div>
           ) : (
-            <button type="button" className={`btn-small ${pinned ? 'btn-small--on' : ''}`} aria-pressed={pinned}
-              onClick={() => g.act((st) => { st.pinnedStarters = pinned ? st.pinnedStarters.filter((x) => x !== p.id) : [...st.pinnedStarters, p.id] }, 'starter')}>
-              {pinned ? '주전 고정됨 · 해제' : `${POSITION_LABEL[p.position]} 주전으로 고정`}
-            </button>
+            <div className="toggle-chips">
+              <button type="button" className={`btn-small ${pinned ? 'btn-small--on' : ''}`} aria-pressed={pinned}
+                onClick={() => g.act((st) => { st.pinnedStarters = pinned ? st.pinnedStarters.filter((x) => x !== p.id) : [...st.pinnedStarters, p.id]; if (st.pinchHitterId === p.id) st.pinchHitterId = null }, 'starter')}>
+                {pinned ? '주전 고정됨 · 해제' : `${POSITION_LABEL[p.position]} 주전으로 고정`}
+              </button>
+              <button type="button" className={`btn-small ${pinch ? 'btn-small--on' : ''}`} aria-pressed={pinch} disabled={pinned}
+                onClick={() => g.act((st) => { st.pinchHitterId = pinch ? null : p.id }, 'pinch_hitter')}>
+                {pinch ? '대타 지정됨 · 해제' : '대타로 지정'}
+              </button>
+            </div>
           )}
-          <p className="p faint">벤치에 앉은 달은 성장이 0.8배다.</p>
+          <p className="p faint">
+            {pitcher
+              ? '마무리는 9회 이후 1~3점 차로 앞설 때 나온다. 지정하지 않으면 강심장으로 밝혀진 투수가 맡는다.'
+              : '대타는 벤치에 있을 때만, 공식전 7회 이후 접전에서 약한 타자 대신 한 번 나간다. 지정하지 않으면 클러치로 밝혀진 벤치 선수가 맡는다.'}
+            {' '}벤치에 앉은 달은 성장이 0.8배다.
+          </p>
         </section>
       )}
 

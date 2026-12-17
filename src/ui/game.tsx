@@ -10,6 +10,9 @@ import { dateLabel } from './format.ts'
 import { GameCtx, type GameApi } from './gameContext.ts'
 import { addHall, canonical, readSave, writeSave, type Save } from './storage.ts'
 
+/** Ignore "다음 달로" taps this soon after a month was played (double-tap guard). */
+const ADVANCE_COOLDOWN_MS = 600
+
 function randomSeed(): number {
   const a = new Uint32Array(1)
   crypto.getRandomValues(a)
@@ -22,6 +25,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [save, setSave] = useState<Save | null>(null)
   const [lastReports, setLastReports] = useState<MonthReport[]>([])
   const [saveFailed, setSaveFailed] = useState(false)
+  /** When the last month was played: taps within ADVANCE_COOLDOWN_MS after it are ignored. */
+  const lastAdvance = useRef(0)
 
   const persist = useCallback(() => {
     if (!live.current) return
@@ -63,13 +68,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
     persist()
   }, [persist])
 
-  const advance = useCallback((skip: boolean) => {
+  const advance = useCallback((skip: boolean, fromMonth: number) => {
+    // Turn guard: a second tap rendered from the same month does nothing (no double month).
     if (!live.current || live.current.state.finished || live.current.state.freshmanCandidates) return
+    if (live.current.state.monthIndex !== fromMonth) return
+    // A double tap re-renders between the taps, so the month check alone can't catch it.
+    const now = Date.now()
+    if (now - lastAdvance.current < ADVANCE_COOLDOWN_MS) return
+    lastAdvance.current = now
     const out: MonthReport[] = []
     for (let i = 0; i < 12; i++) {
       const s = live.current!.state
       const { runYear, month } = monthAt(s.monthIndex)
-      const report = advanceMonth(s)
+      const report = advanceMonth(s, s.monthIndex)
       out.push(report)
       track('month_advance', { year: runYear, month, skipped: i > 0 })
       for (const e of reportEvents(s, report)) track(e.name, e.props as never)

@@ -125,7 +125,6 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
   const changes: StageChange[] = []
 
   // Evidence for each real talent, weighted by how well this look sees it.
-  let sawSomething = false
   ;(p.talents ?? []).forEach((t, i) => {
     const locked = kind !== 'positionTest' && hiddenByRole(t.id, p)
     const w = kind === 'positionTest'
@@ -134,14 +133,14 @@ export function observe(ctx: ObservationContext, p: Player, kind: ObservationKin
     if (w <= 0) return
     const ev = amount * w * fade * uniform(rng, 0.7, 1.3)
     const c = addEvidence(ctx.book, p, i, ev, note(LOOK_NOTE[kind](t.id, testPos)), locked ? LOCKED_HINT[t.id] : undefined)
-    sawSomething = true
     if (c) changes.push(c)
   })
   // A look with nothing to find may still (rarely, once a year) throw up a false lead.
   const area: TalentArea = kind === 'positionTest' ? (testPos === 'P' ? 'pitch' : 'field') : p.position === 'P' ? 'pitch' : pick(rng, ['bat', 'field'] as const)
   const f = noteLooked(ctx.book, p, amount * fade, ctx.runYear, area, note(LOOK_NOTE[kind](null, testPos)))
   if (f) changes.push(f)
-  if (!sawSomething && !f) lines.push(`${p.name}: ${OBSERVATION_LABEL[kind]}에서 눈에 띄는 점은 없었다`)
+  // Said whenever nothing visible changed, talent or not: its absence must not give a hidden talent away.
+  if (changes.length === 0) lines.push(`${p.name}: ${OBSERVATION_LABEL[kind]}에서 눈에 띄는 점은 없었다`)
 
   // One plain fact per look, so a player without talents is still worth watching.
   const fact = plainFact(ctx, p, kind, testPos, rng)

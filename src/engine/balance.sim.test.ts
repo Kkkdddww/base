@@ -6,6 +6,7 @@ const RUN = false
 import { TALENT } from './constants.ts'
 import { talentView } from './discovery.ts'
 import { changePosition, recommendedFocus } from './growth.ts'
+import { trainingBlock } from './mastery.ts'
 import { bestOtherPotential, currentPotential } from './player.ts'
 import { acceptTransfer, advanceMonth, chooseFreshmen, currentMonth, lineupFor, newGame, observePlayer, transferOffers, userSchool, bestResultText } from './season.ts'
 import { pickByCurrent, pickByPotential } from './school.ts'
@@ -28,6 +29,8 @@ function run(seed: number, smart: boolean) {
     if (smart) {
       for (const p of own) {
         p.focus = recommendedFocus(p)
+        // Drill a discovered talent when one can be drilled.
+        p.talentFocus = (p.talents ?? []).map((t) => t.id).find((id) => trainingBlock(s.discovery, p, id) === null) ?? null
         if ((month === 3 || month === 12) && p.position !== 'P') {
           const b = bestOtherPotential(p)
           if (b.pos !== 'P' && b.value >= currentPotential(p) + 6) changePosition(p, b.pos, month)
@@ -68,7 +71,7 @@ it.skipIf(!RUN)('talent balance simulation', () => {
   for (const [one, two] of [[0.2, 0.03]]) {
     T.oneChance = one; T.twoChance = two
     for (const smart of [true, false]) {
-      const rs = Array.from({ length: 40 }, (_, i) => run(1000 + i, smart))
+      const rs = Array.from({ length: 60 }, (_, i) => run(1000 + i, smart))
       const avg = (k: keyof typeof rs[0]) => rs.reduce((a, r) => a + r[k], 0) / rs.length
       out.push(`${one + two} ${smart ? 'smart' : 'naive'} holders ${avg('holders').toFixed(1)} found/run ${avg('found').toFixed(1)} str3 ${avg('str3').toFixed(1)} nat ${(avg('nat') * 100).toFixed(0)}% champ ${(avg('champ') * 100).toFixed(0)}%`)
     }

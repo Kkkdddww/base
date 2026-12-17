@@ -97,6 +97,23 @@ describe('evidence follows what the player actually does', () => {
   })
 })
 
+describe('no leaks', () => {
+  it('a look that moves hidden progress reads the same as a look at a player with nothing', () => {
+    const c = ctx()
+    const talented = withTalent('range', { position: 'SS' }, 'h1')
+    talented.talents![0].difficulty = 3
+    const plain = makePlayer({ position: 'SS' })
+    plain.id = 'h2'
+    plain.name = '관찰대상'
+    plain.talents = []
+    const a = observe(c, talented, 'training')
+    expect(progress(c, talented)).toBeGreaterThan(0)
+    expect(talentView(c.book, talented).leads).toEqual([]) // still stage 0
+    const b = observe(c, plain, 'training')
+    expect(a.lines[0]).toBe(b.lines[0])
+  })
+})
+
 describe('game observation (free) and proof', () => {
   const pa = (batter: string, result: 'BB' | '1B' | 'OUT', clutch: boolean): GameEvent => ({
     kind: 'pa', inning: clutch ? 8 : 2, half: 'home', batter, pitcher: 'opp', result, runs: 0, rbi: 0, scoreAfter: { away: 0, home: 0 }, clutch,

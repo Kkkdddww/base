@@ -11,13 +11,28 @@ import { Icon } from '../components/Icon.tsx'
 import { betterPosition, gradeNow } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
+import { talentView } from '../../engine/discovery.ts'
+
+/** Discovered talents by name; open leads as a plain "이상 징후 / 재능 추정" mark (never a name early). */
+function TalentChips({ p }: { p: Player }) {
+  const { state } = useRun()
+  const leads = talentView(state.discovery, p).leads.filter((l) => !l.closed)
+  return <>{leads.map((l, i) => <Chip key={i} tone={l.stage >= 3 ? 'primary' : 'warn'}>{l.stage >= 3 ? l.title : l.stageLabel}</Chip>)}</>
+}
 
 const SPOT: Record<FieldPos | 'P', [number, number]> = {
   C: [50, 90], P: [50, 63], '1B': [77, 58], '2B': [64, 41], SS: [36, 41], '3B': [23, 58], LF: [19, 19], CF: [50, 11], RF: [81, 19],
 }
 
+/** Last tab, so coming back from a player card returns to the same view. */
+let lastTab: 'lineup' | 'list' = 'lineup'
+
 export function Roster() {
-  const [tab, setTab] = useState<'lineup' | 'list'>('lineup')
+  const [tab, setTabState] = useState<'lineup' | 'list'>(lastTab)
+  const setTab = (t: 'lineup' | 'list') => {
+    lastTab = t
+    setTabState(t)
+  }
   return (
     <main className="app stack-lg">
       <h1 className="title">선수단</h1>
@@ -105,7 +120,7 @@ function Lineup() {
         <h2 className="h2">투수</h2>
         {pitchers.map((p) => (
           <PlayerRow key={p.id} p={p} onClick={() => open(p.id)}
-            sub={<>{p.id === lineup.ace.id && <Chip>{s.aceId ? '에이스' : '선발'}</Chip>}{!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}</>} />
+            sub={<>{p.id === lineup.ace.id && <Chip>{s.aceId ? '에이스' : '선발'}</Chip>}{p.id === lineup.closer?.id && <Chip>마무리</Chip>}{!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}<TalentChips p={p} /></>} />
         ))}
       </section>
 
@@ -113,7 +128,7 @@ function Lineup() {
         <section className="card">
           <h2 className="h2">벤치</h2>
           {bench.filter((p) => p.position !== 'P').map((p) => (
-            <PlayerRow key={p.id} p={p} onClick={() => open(p.id)} sub={!isEligible(s, p) ? <Chip tone="danger">출전 정지</Chip> : undefined} />
+            <PlayerRow key={p.id} p={p} onClick={() => open(p.id)} sub={<>{p.id === lineup.pinchHitter?.id && <Chip>대타</Chip>}{!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}<TalentChips p={p} /></>} />
           ))}
         </section>
       )}
@@ -162,6 +177,7 @@ function List() {
                   {p.adaptation && <Chip tone="warn">적응 중</Chip>}
                   {betterPosition(p) && <Chip tone="warn">전향 후보</Chip>}
                   {!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}
+                  <TalentChips p={p} />
                 </>} />
             ))}
           </section>

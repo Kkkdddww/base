@@ -1,6 +1,6 @@
 # 진행 인수인계 노트
 
-> 작성 2026-12-17 · 브랜치 `claude/adoring-hawking-cb4uyn` · 마지막 커밋 `75f7755`
+> 작성 2026-12-17 · 개정 2026-12-17 (고도화 1~3단계) · 브랜치 `claude/adoring-hawking-cb4uyn`
 > 설계와 규칙은 `CLAUDE.md`, 이 문서는 **지금까지 무엇을 했고 어디까지 왔는지**만 적는다.
 
 ## 1. 한눈에 보기
@@ -17,8 +17,13 @@
 | 6. 지표 측정 (analytics) | 코드 완료, Supabase 연결 전 | `d0a6f22` |
 | 7. 화면 | v0.1 완료 | `75f7755` |
 | 8. 저장 / 배포 | 저장 완료, **배포 전** | — |
+| 고도화 1. 숨은 재능 + 발견 단계 | 완료 (설계 2판: 조건부 효과) | `bd3cd38`, `e9b03ce` |
+| 고도화 2. 관찰 경제 + 단서 + 화면 | 완료 | `a6733fb` 외 |
+| 고도화 3. 특화 훈련 + 숙련도 | 완료 | `21d593d` 외 |
+| 고도화 4~7 (성격, 진로, 작전, 시설·라이벌) | 아직 | CLAUDE.md §15.7 |
 
-- 테스트 92개 통과, `npm run build`·`npm run lint` 문제없음.
+- 고도화 뒤 테스트 126개 (1개는 밸런스 시뮬이라 평소 건너뜀), build·lint 문제없음. 브라우저에서 관찰·두 번 누르기 방지 확인.
+- 고도화 전 기록: 테스트 92개 통과, `npm run build`·`npm run lint` 문제없음.
 - 브라우저(Playwright, 390×844)에서 로비 → 3년 끝까지 실제로 클릭해 확인. 콘솔 에러 없음, 한 판 약 7.5초(자동 클릭 기준), 새로고침 후 이어하기 정상.
 
 ## 2. 실행 방법
@@ -51,7 +56,12 @@ src/
     draft.ts              드래프트 점수·지명, 못 큰 이유, draftStory(카드 4줄)
     clues.ts              일상 장면 문구 20개(임시)와 생성
     calendar.ts           월 계산
-    season.ts             GameState, newGame, advanceMonth, chooseFreshmen, 전학(transferOffers/acceptTransfer)
+    season.ts             GameState, newGame, advanceMonth(턴 가드), chooseFreshmen, 전학, observePlayer
+    talent.ts             숨은 재능 8종: 생성(id 시드), 조건부 경기 효과, AI가 아는 재능(aiKnows)
+    discovery.ts          발견 단계(진실과 분리), talentView = 화면이 재능을 보는 유일한 창
+    observation.ts        관찰 포인트, 훈련 관찰·집중 분석·포지션 테스트, 경기 증거, 실전 검증
+    mastery.ts            특화 훈련, 숙련도 Lv1~3
+    balance.sim.test.ts   재능 밸런스 시뮬 (평소 skip, RUN = true로 실행)
     fixtures.ts           테스트용 선수
   analytics/              events.ts(이벤트 목록) · track.ts(전송) · fromReport.ts(월 보고서 → 결과 이벤트) · index.ts
   ui/
@@ -61,7 +71,7 @@ src/
     storage.ts            localStorage (bm.save, bm.hall)
     format.ts             등급 표시, 잠금 포지션, 조사(을/를)
     shareImage.ts         드래프트 카드 PNG (canvas)
-    screens/              Lobby, Office, Freshmen, Roster, PlayerCard, Scout, Records, DraftCard
+    screens/              Lobby, Office, Freshmen, Roster, PlayerCard(+TalentCard), Scout, Records, DraftCard
     components/           Icon(선 아이콘), common(TopBar, GradePair, StatBar, Sheet …)
   styles/                 tokens.css, base.css, app.css, fonts.css
 supabase/
@@ -80,6 +90,10 @@ public/fonts/             Paperlogy woff2 5종
 | 12-16 | 난이도 추가: **추천 훈련 + 명성**(지난 시즌 순위 → 다음 해 후보 수준) | §4.7, §5 |
 | 12-16 | 난이도 추가: **간단한 전학을 v0.1로 앞당김** (1·8월, 원석 1 + 미끼 2, 3개월 출전 정지) | §2, §7.4 |
 | 12-16 | 난이도는 여기서 멈추고 첫 배포 데이터(`tournament_end`)로 다시 판단 | §12-7 |
+| 12-17 | 고도화 지시서: 잠재력은 보이고, **숨은 재능**은 관찰로 발견. 재능은 능력치 보너스가 아니라 기용을 바꾸는 조건부 효과 | §15 |
+| 12-17 | AI 학교도 재능을 쓴다 (2·3학년 재능은 안다), 특화 훈련은 감독만 | §15.3 |
+| 12-17 | 보유율은 시뮬레이션으로 23% 확정, 관찰 포인트 경제·가짜 단서 제한 | §15.4, §15.6 |
+| 12-17 | 1~3단계 + 마무리·대타·연투 피로까지 v0.1. 4~7단계는 다음 | §15.7 |
 
 ## 5. 현재 밸런스 (60개 시드 측정, 부록 B-4)
 
@@ -92,7 +106,13 @@ public/fonts/             Paperlogy woff2 5종
 - 같은 시점 명문 평균 60.8. 1년차 주말리그 탈락 목표는 유지된다.
 - 측정 봇은 에이스 지정·주전 고정을 쓰지 않았다. 실제 유저는 조금 더 잘할 수 있다.
 
+- 고도화 뒤 (시드 60, §15.6): 잘 관찰 본선 30%·우승 7%, 대충 12%·2%. 같은 봇이 재능 없이 25%. 봇이 B-4와 달라 숫자 차이가 난다.
+
 ## 6. 화면 점검에서 고친 것
+
+- **"다음 달로" 두 번 누르면 두 달이 지나갔다** (고도화 중 발견): 엔진 `advanceMonth(state, expectedMonthIndex)` + 화면 600ms 잠금.
+- **숨은 재능이 문구로 새던 것**: "눈에 띄는 점은 없었다"가 증거가 전혀 없을 때만 나와서, 안 나오면 재능이 있다는 뜻이 됐다 → 단계가 안 바뀌면 항상 같은 문구.
+- 선수 카드에서 돌아오면 선수단이 라인업 탭으로 돌아가던 것 → 마지막 탭 기억.
 
 - **전학 후보에 고민거리가 없었다**: 원석이 지금 실력도 제일 좋았다. → 원석은 덜 자란 쪽에서, 미끼는 원석보다 지금 3 이상 잘하는 선수로. (대충 운영의 전학 효과 +2.8 → +0.7)
 - 드래프트 카드 날짜: 기존 부원·전학생에게 "12/16 신입생"이 붙던 것 → "12/16 부임 · N년차 드래프트".

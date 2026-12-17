@@ -17,8 +17,11 @@ export interface GameApi {
   quit: () => void
   /** Mutate the state (engine call), autosave, and record the decision type if given. */
   act: (fn: (s: GameState, save: Save) => void, decision?: DecisionType) => void
-  /** One month, or until the next tournament month / pending choice when `skip`. */
-  advance: (skip: boolean) => void
+  /**
+   * One month, or until the next tournament month / pending choice when `skip`. `fromMonth` is the
+   * month index the button was rendered at: a stale second tap is ignored (turn guard).
+   */
+  advance: (skip: boolean, fromMonth: number) => void
 }
 
 export const GameCtx = createContext<GameApi | null>(null)

@@ -11,6 +11,7 @@ import {
 import { teamStrength } from '../../engine/strength.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
 import { Chip, PlayerRow, Sheet } from '../components/common.tsx'
+import { talentView } from '../../engine/discovery.ts'
 import { betterPosition } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
@@ -40,6 +41,9 @@ export function Office() {
     if (p.adaptation) notes.push({ tone: 'warn', text: `${p.adaptation.to === 'P' ? '투수' : '새 포지션'} 적응 ${p.adaptation.elapsed}/${p.adaptation.months}개월` })
     if (p.transfer && !isEligible(s, p)) notes.push({ tone: 'plain', text: `전학 출전 정지 ${p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월` })
     if (!p.adaptation && betterPosition(p)) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
+    for (const text of new Set(talentView(s.discovery, p).leads.filter((l) => !l.closed && l.stage >= 1 && l.stage <= 2).map((l) => (l.stage === 1 ? '이상 징후' : '재능 추정')))) {
+      notes.push({ tone: 'warn', text })
+    }
     return notes.length ? [{ p, notes }] : []
   }).slice(0, 6)
 
@@ -70,6 +74,7 @@ export function Office() {
           {info.tournament && <Chip tone="warn">대회</Chip>}
         </div>
         {info.decision && <p className="p muted">결정할 것: {info.decision}</p>}
+        <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 훈련 관찰, 집중 분석, 포지션 테스트에 쓴다. 다음 달이면 사라진다.</p>
         {pendingFreshmen ? (
           <>
             <p className="callout p">신입생 후보 12명이 기다린다. 7명을 골라야 시즌이 시작된다.</p>
@@ -83,8 +88,8 @@ export function Office() {
                 <span>다른 학교 선수 {s.transferOffers!.length}명이 전학을 원한다. 이번 달이 지나면 닫힌다.</span>
               </button>
             )}
-            <button type="button" className="btn-primary" onClick={() => g.advance(false)}>다음 달로</button>
-            <button type="button" className="btn-text" onClick={() => g.advance(true)}>다음 대회까지 넘기기</button>
+            <button type="button" className="btn-primary" onClick={() => g.advance(false, s.monthIndex)}>다음 달로</button>
+            <button type="button" className="btn-text" onClick={() => g.advance(true, s.monthIndex)}>다음 대회까지 넘기기</button>
           </>
         )}
         {info.tournament && !pendingFreshmen && (
@@ -130,6 +135,12 @@ function Reports({ reports }: { reports: MonthReport[] }) {
                 </li>
               ))}
             </ul>
+          )}
+          {r.discoveries.length > 0 && (
+            <div className="stack" style={{ gap: 4 }}>
+              <span className="faint">경기에서 본 것</span>
+              {r.discoveries.map((h, i) => <p key={i} className="report-line">{h}</p>)}
+            </div>
           )}
           {r.highlights.length > 0 && (
             <div className="stack" style={{ gap: 4 }}>

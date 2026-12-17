@@ -158,3 +158,8 @@
 .draft-card__story { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
 .draft-card__story li { display: grid; grid-template-columns: 52px 1fr; gap: var(--space-2); }
 .lobby-title { font-size: 32px; font-weight: 800; margin: var(--space-6) 0 0; line-height: 1.25; }
+
+/* 숨은 재능 */
+.talent-lead { padding: var(--space-3) 0; border-top: 1px solid var(--color-line); }
+.meter { height: 6px; border-radius: 3px; background: var(--color-bg); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--color-warn); border-radius: 3px; }
