@@ -454,7 +454,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     }
     if (vsRival.some((g) => g.won)) {
       for (const p of user.players) addMorale(p, 1)
-      report.lines.push(`라이벌 ${rival.name}을 꺾었다 (통산 ${state.rivalRecord.w}승 ${state.rivalRecord.l}패)`)
+      report.lines.push(`라이벌 ${rival.name}를 꺾었다 (통산 ${state.rivalRecord.w}승 ${state.rivalRecord.l}패)`)
     } else if (vsRival.length > 0) {
       tournamentMorale(user.players, false, true)
       report.lines.push(`라이벌 ${rival.name}에게 졌다 (통산 ${state.rivalRecord.w}승 ${state.rivalRecord.l}패)`)
@@ -572,7 +572,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
     if (rival && state.rank[user.id] < state.rank[rival.id]) {
       rival.quality += RIVALRY.qualityBump
-      report.lines.push(`라이벌 ${rival.name}보다 높은 순위로 마쳤다. ${rival.name}이 이를 갈며 선수 모집에 나섰다`)
+      report.lines.push(`라이벌 ${rival.name}보다 높은 순위로 마쳤다. ${rival.name}가 이를 갈며 선수 모집에 나섰다`)
     }
   }
 

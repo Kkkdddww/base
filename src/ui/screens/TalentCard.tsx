@@ -89,7 +89,7 @@ export function TalentCard({ p, own }: { p: Player; own: boolean }) {
 
       {own && discovered.length > 0 && (
         <div className="stack" style={{ gap: 8 }}>
-          <span className="faint">특화 훈련 (켜 두면 그 능력치가 1.5배, 나머지는 0.75배로 큰다. 클 수 있는 끝은 그대로다)</span>
+          <span className="faint">특화 훈련 (켜 두면 그 능력치 1.5배, 관련 능력치 1.0배, 나머지 0.85배로 큰다. 훈련 방향 대신 쓰고, 클 수 있는 끝은 그대로다)</span>
           {discovered.map((l) => {
             const id = l.talentId!
             const block = trainingBlock(s.discovery, p, id)
