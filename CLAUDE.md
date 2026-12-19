@@ -535,7 +535,7 @@ create table events (
 | `app_open` | `is_returning`, `referrer` | 일 방문자, 재방문 |
 | `run_start` | `seed_date` | 판 시작 |
 | `month_advance` | `year`, `month`, `skipped` | 이탈 지점 (몇 월에서 그만두는지) |
-| `decision` | `type` (position_change, ace, cleanup, training, starter, transfer, freshmen, batting_order, observe, talent_training, closer, pinch_hitter, talk, tactics, facility, setup) | 어떤 결정을 실제로 쓰는지 |
+| `decision` | `type` (position_change, ace, cleanup, training, starter, transfer, freshmen, batting_order, observe, talent_training, closer, pinch_hitter, talk, tactics, facility, setup, task_click) | 어떤 결정을 실제로 쓰는지 |
 | `tournament_end` | `year`, `tournament` (league, qualifier, national, fall), `result` (qualified, eliminated, absent, round1·round2·round16·quarterfinal·semifinal, runner_up, champion) | 난이도 확인 (1년차 주말리그 탈락이 맞는지) |
 | `season_complete` | `year`, `national_rank` — 그 해 2월(12번째 클릭)을 넘긴 직후 | **첫 시즌 완료율** |
 | `draft_result` | `year`, `drafted`, `best_round` | 드래프트 카드 도달 |
@@ -680,6 +680,27 @@ create table events (
 - 넣지 않은 것: 2군·콜업·연봉 등 프로 구조, 훈련 강도·부상(§12-4 미정), 매달 확정하는 운영 계획 화면(감독실이 그 역할), 순수 악재 랜덤 사건.
 - 다음 순서 후보: 감독의 발굴 일지(처음 발견한 선수, 가장 크게 큰 선수, 판단이 틀린 선수, 전향 성공, 프로 진출).
 - `SAVE_VERSION` 4 (§18에서 5).
+
+## 19. 첫 시즌 흐름: 이번 달 할 일 · 차례로 열기 (2026-12-19)
+
+자동 플레이 점검에서 1년차 3월 감독실에 카드가 너무 많고(시설·라이벌·작전·필승조가 한꺼번에), 무엇부터 해야 할지 보이지 않았다. **화면만** 바꾼다: 엔진은 처음부터 모든 시스템을 돌리고, 열림 여부는 판 상태에서 계산하므로 저장 데이터에 새 값이 없다 (`src/ui/unlocks.ts`).
+
+### 19.1 차례로 열기 (`features(state, veteran)`)
+| 기능 | 열리는 때 | 닫혀 있을 때 |
+|---|---|---|
+| 작전 카드 | 4월 (첫 공식전) | 기본 작전(강공·보통)으로 경기 |
+| 필승조·마무리·대타·에이스 아끼기 | 6월 (첫 토너먼트) | 마운드는 투수 목록만, 선수 카드는 선발·계투만. 비어 있으면 검증된 §6 계투 |
+| 학교 시설 | 지원금이 처음 12가 되거나, 2년차 | 지원금은 그대로 쌓임 |
+| 라이벌 카드 | 라이벌과 첫 경기 뒤, 또는 11월(정기전) | 전적은 그대로 셈 |
+| 면담 | 누가 처음 면담을 원하거나, 2년차 | — |
+- 명예의 전당에 한 판이라도 있는 기기(`isVeteran`)는 처음부터 전부 열린다.
+- 3월 전향 튜토리얼 선수 id를 `GameState.tutorialId`에 남긴다(`newGame`).
+
+### 19.2 이번 달 할 일 (`monthTasks`)
+- 감독실 이번 달 카드 안에 최대 2개. 누르면 그 화면으로 바로 간다. 진행을 막지 않는다.
+- 후보 (우선순위 순): 1년차 3~5월 튜토리얼 선수(3월 일상 장면 + "지금 포지션이 맞는 걸까?", 감독이 그 선수의 전체 포지션을 볼 때까지) · 전학 창구 · 면담 원하는 선수 · 1년차 4월 첫 공식전 · 6월 필승조·마무리 미지정 · 처음 지을 수 있는 시설.
+- 전학 안내 문구는 할 일로 옮겼다. 시설·라이벌 카드는 한 줄로 접어 두고 누르면 펼친다.
+- 지표: `decision { type: 'task_click' }`.
 
 ## 부록 A. 설계 검증 기록 (2026-12-16)
 

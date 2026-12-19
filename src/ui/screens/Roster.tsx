@@ -14,6 +14,7 @@ import { betterPosition, gradeNow, seesAll } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { talentView } from '../../engine/discovery.ts'
+import { features } from '../unlocks.ts'
 
 /** Discovered talents by name; open leads as a plain "이상 징후 / 재능 추정" mark (never a name early). */
 function TalentChips({ p }: { p: Player }) {
@@ -61,6 +62,7 @@ function Lineup() {
   const starters = new Set(lineup.batters.map((p) => p.id))
   const bench = user.players.filter((p) => !starters.has(p.id) && p.position !== 'P')
   const open = (id: string) => nav.push({ kind: 'player', id })
+  const feat = features(s)
 
   const say = (text: string) => {
     setToast(text)
@@ -177,9 +179,9 @@ function Lineup() {
         </section>
       )}
 
-      <Mound drag={drag} dropCls={dropCls} dragCls={dragCls} src={src} open={open} />
+      {feat.staff ? <Mound drag={drag} dropCls={dropCls} dragCls={dragCls} src={src} open={open} /> : <SimpleMound open={open} />}
 
-      <TacticsCard />
+      {feat.tactics && <TacticsCard staff={feat.staff} />}
 
       {pending && (
         <Sheet title="포지션을 바꿀까요?" onClose={() => setPending(null)}>
@@ -190,6 +192,21 @@ function Lineup() {
       )}
       {drag.ghost}
     </>
+  )
+}
+
+/** Before the first tournament: just who pitches. Roles open in June (unlocks.ts). */
+function SimpleMound({ open }: { open: (id: string) => void }) {
+  const { state: s } = useRun()
+  const staff = staffRoles(s)
+  return (
+    <section className="card">
+      <h2 className="h2">마운드</h2>
+      {[staff.ace, ...staff.setup, ...(staff.closer ? [staff.closer] : []), ...staff.pen].filter(Boolean).map((p, i) => (
+        <PlayerRow key={p!.id} p={p!} onClick={() => open(p!.id)} sub={i === 0 ? <Chip>선발</Chip> : undefined} />
+      ))}
+      <p className="p faint">가장 좋은 투수가 선발로 나서고, 나머지가 이어 던진다. 필승조·마무리는 첫 토너먼트(6월) 전에 정할 수 있게 된다.</p>
+    </section>
   )
 }
 
@@ -246,7 +263,7 @@ const PITCHING: { v: Tactics['pitching']; label: string; note: string }[] = [
 ]
 
 /** 작전 (고도화 6단계): policies set before games. The manager doesn't play the game (§1). */
-function TacticsCard() {
+function TacticsCard({ staff }: { staff: boolean }) {
   const g = useRun()
   const t = g.state.tactics
   const set = (next: Partial<Tactics>) => g.act((st) => { st.tactics = { ...st.tactics, ...next } }, 'tactics')
@@ -267,12 +284,14 @@ function TacticsCard() {
         ))}
       </div>
       <p className="p faint">{PITCHING.find((o) => o.v === t.pitching)!.note}</p>
+      {staff && <>
       <span className="faint">토너먼트 에이스 운용</span>
       <div className="toggle-chips">
         <button type="button" className={`btn-small ${!g.state.saveAce ? 'btn-small--on' : ''}`} aria-pressed={!g.state.saveAce} onClick={() => g.act((st) => { st.saveAce = false }, 'ace')}>매 경기 투입</button>
         <button type="button" className={`btn-small ${g.state.saveAce ? 'btn-small--on' : ''}`} aria-pressed={g.state.saveAce} onClick={() => g.act((st) => { st.saveAce = true }, 'ace')}>4강까지 아끼기</button>
       </div>
       <p className="p faint">예선·본선·가을 대회에서 4강 전까지 두 번째 투수가 선발로 나가고, 에이스는 덜 지친 채 4강과 결승을 맡는다. 두 번째 투수가 에이스와 비슷할 때만 남는 장사다. 차이가 크면 초반에 떨어질 수 있다.</p>
+      </>}
     </section>
   )
 }

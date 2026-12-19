@@ -190,3 +190,14 @@
 .stat-table__head { color: var(--color-text-sub); font-size: 12px; font-weight: 600; min-height: 28px; }
 .stat-table__row--3 { grid-template-columns: 1fr 72px 72px; }
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--color-primary-strong); }
+
+/* 이번 달 할 일 (첫 시즌 개선) */
+.task {
+  display: flex; flex-direction: column; gap: 6px; width: 100%; padding: var(--space-4); border: 0; border-radius: 16px;
+  background: var(--color-primary-bg); color: var(--color-text); text-align: left; cursor: pointer; font: inherit; line-height: 1.5;
+}
+.task b { color: var(--color-primary-strong); font-weight: 700; }
+.fold {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px;
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}

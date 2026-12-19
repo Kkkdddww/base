@@ -135,6 +135,8 @@ export interface GameState {
   /** The user's players who left after the draft (for cards and records). */
   alumni: Player[]
   clues: Clue[]
+  /** The conversion tutorial player (§4.7), for the first month's to-do card. */
+  tutorialId?: string | null
   reports: MonthReport[]
   /** Best tournament result per run year, e.g. "전국대회 본선 4강". */
   bestResult: Record<number, string>
@@ -366,6 +368,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     draftHistory: [],
     alumni: [],
     clues: tutorialHint(existing),
+    tutorialId: tutorialHint(existing)[0]?.playerId ?? null,
     reports: [],
     bestResult: {},
     discovery: {},

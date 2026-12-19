@@ -47,3 +47,10 @@ export function objParticle(word: string): string {
   if (c < 0xac00 || c > 0xd7a3) return '을(를)'
   return (c - 0xac00) % 28 === 0 ? '를' : '을'
 }
+
+/** 이/가 by the last syllable's final consonant. */
+export function subjParticle(word: string): string {
+  const c = word.charCodeAt(word.length - 1)
+  if (c < 0xac00 || c > 0xd7a3) return '이(가)'
+  return (c - 0xac00) % 28 === 0 ? '가' : '이'
+}

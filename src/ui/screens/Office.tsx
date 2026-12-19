@@ -19,6 +19,7 @@ import { useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
 import { useNav } from '../nav.tsx'
 import { combine, reportTitle } from '../report.ts'
+import { features, monthTasks, type Task } from '../unlocks.ts'
 
 const SCHOOL_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]
 
@@ -28,6 +29,7 @@ export function Office() {
   const s = g.state
   const user = userSchool(s)
   const [analysis, setAnalysis] = useState(false)
+  const [facilityOpen, setFacilityOpen] = useState(false)
 
   if (s.finished) return <RunEnd />
 
@@ -37,7 +39,17 @@ export function Office() {
   const strength = teamStrength(lineupFor(s, user)).total
   const rank = s.rank[user.id] ?? 64
   const pendingFreshmen = s.freshmanCandidates !== null
-  const transferOpen = s.transferOffers !== null && s.transferOffers.length > 0
+  const open = features(s)
+  const tasks = monthTasks(s, g.save)
+  const runTask = (t: Task) => {
+    track('decision', { type: 'task_click' })
+    if ('tab' in t.go) nav.setTab(t.go.tab)
+    else if ('page' in t.go) nav.push(t.go.page)
+    else {
+      setFacilityOpen(true)
+      window.setTimeout(() => document.getElementById('facility')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+    }
+  }
 
   const watch = user.players.flatMap((p) => {
     const notes: { tone: 'warn' | 'primary' | 'plain' | 'danger'; text: string }[] = []
@@ -81,7 +93,18 @@ export function Office() {
         {month === 6 && user.players.some((p) => p.schoolYear === 3) && (
           <p className="p faint">3학년에게는 마지막 여름이다. 세우면 사기와 드래프트 노출이 오르고, 1·2학년을 세우면 그들이 더 빨리 큰다.</p>
         )}
-        <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트·면담에 쓴다. 다음 달이면 사라진다.</p>
+        <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트{open.talk ? '·면담' : ''}에 쓴다. 다음 달이면 사라진다.</p>
+        {tasks.length > 0 && (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="eyebrow">이번 달 할 일</span>
+            {tasks.map((t) => (
+              <button key={t.id} type="button" className="task" onClick={() => runTask(t)}>
+                <span>{t.text}</span>
+                <b>{t.action} ›</b>
+              </button>
+            ))}
+          </div>
+        )}
         {pendingFreshmen ? (
           <>
             <p className="callout p">신입생 후보 12명이 기다린다. 7명을 골라야 시즌이 시작된다.</p>
@@ -89,12 +112,6 @@ export function Office() {
           </>
         ) : (
           <>
-            {transferOpen && (
-              <button type="button" className="callout callout--warn" style={{ border: 0, textAlign: 'left', cursor: 'pointer' }} onClick={() => nav.setTab('scout')}>
-                <b>전학 창구가 열렸다</b>
-                <span>다른 학교 선수 {s.transferOffers!.length}명이 전학을 원한다. 이번 달이 지나면 닫힌다.</span>
-              </button>
-            )}
             <button type="button" className="btn-primary" onClick={() => g.advance(false, s.monthIndex)}>다음 달로</button>
             <button type="button" className="btn-text" onClick={() => g.advance(true, s.monthIndex)}>다음 대회까지 넘기기</button>
           </>
@@ -118,8 +135,8 @@ export function Office() {
         </section>
       )}
 
-      <RivalCard />
-      <FacilityCard />
+      {open.rival && <RivalCard />}
+      {open.facility && <FacilityCard open={facilityOpen} setOpen={setFacilityOpen} />}
 
       {analysis && <OpponentSheet onClose={() => setAnalysis(false)} />}
     </main>
@@ -182,32 +199,48 @@ function styleOf(s: GameState, id: string): string {
 /** 지역 라이벌 (고도화 7단계). */
 function RivalCard() {
   const { state: s } = useRun()
+  const [more, setMore] = useState(false)
   const rival = s.schools.find((x) => x.id === s.rivalId)
   if (!rival) return null
   const user = userSchool(s)
   const { w, l } = s.rivalRecord
   return (
     <section className="card stack">
-      <div className="spread">
-        <h2 className="h2">라이벌 · {rival.name}</h2>
-        <span className="muted">{w}승 {l}패</span>
-      </div>
-      <p className="p muted">{styleOf(s, rival.id)} · 전국 {s.rank[rival.id]}위 (우리 {s.rank[user.id]}위)</p>
-      <p className="p faint">이기면 선수단 사기가 오른다. 매년 11월 정기전이 있고, 시즌을 라이벌보다 높은 순위로 마치면 라이벌도 선수 모집에 힘을 쏟는다.</p>
+      <button type="button" className="fold" aria-expanded={more} onClick={() => setMore(!more)}>
+        <span className="h2">라이벌 · {rival.name}</span>
+        <span className="muted">{w}승 {l}패 ›</span>
+      </button>
+      {more && (
+        <>
+          <p className="p muted">{styleOf(s, rival.id)} · 전국 {s.rank[rival.id]}위 (우리 {s.rank[user.id]}위)</p>
+          <p className="p faint">이기면 선수단 사기가 오른다. 매년 11월 정기전이 있고, 시즌을 라이벌보다 높은 순위로 마치면 라이벌도 선수 모집에 힘을 쏟는다.</p>
+        </>
+      )}
     </section>
   )
 }
 
 /** 학교 시설 (고도화 7단계): budget from every month and from results. */
-function FacilityCard() {
+function FacilityCard({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
   const g = useRun()
   const s = g.state
+  const affordable = FACILITY_IDS.some((id) => { const c = nextCost(s.facilities, id); return c !== null && s.budget >= c })
+  if (!open) {
+    return (
+      <section className="card" id="facility">
+        <button type="button" className="fold" aria-expanded={false} onClick={() => setOpen(true)}>
+          <span className="h2">학교 시설</span>
+          <span className="muted">지원금 {s.budget} · {affordable ? '지을 수 있다' : '아직 모자란다'} ›</span>
+        </button>
+      </section>
+    )
+  }
   return (
-    <section className="card stack">
-      <div className="spread">
-        <h2 className="h2">학교 시설</h2>
-        <span className="muted">지원금 {s.budget}</span>
-      </div>
+    <section className="card stack" id="facility">
+      <button type="button" className="fold" aria-expanded onClick={() => setOpen(false)}>
+        <span className="h2">학교 시설</span>
+        <span className="muted">지원금 {s.budget} ‹</span>
+      </button>
       <p className="p faint">지원금은 매달 조금씩, 대회에서 순위 점수를 딸 때마다 더 들어온다.</p>
       <ul className="list-plain">
         {FACILITY_IDS.map((id) => {

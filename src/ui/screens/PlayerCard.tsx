@@ -19,6 +19,7 @@ import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer, isOwn } from '../players.ts'
 import { TalentCard } from './TalentCard.tsx'
+import { features } from '../unlocks.ts'
 import { RecordCard } from '../components/StatTable.tsx'
 
 /** Playing time in words (PLAYING_TIME): never a number. */
@@ -87,6 +88,7 @@ export function PlayerCard({ id }: { id: string }) {
   const staff = pitcher && own ? staffRoles(s) : null
   const role: PitcherRole | null = !staff ? null : staff.ace.id === p.id ? 'ace' : staff.closer?.id === p.id ? 'closer' : staff.setup.some((x) => x.id === p.id) ? 'setup' : 'pen'
   const pinch = s.pinchHitterId === p.id
+  const feat = features(s)
 
   return (
     <main className="app app--bare stack-lg">
@@ -186,7 +188,7 @@ export function PlayerCard({ id }: { id: string }) {
           <h2 className="h2">기용</h2>
           {pitcher ? (
             <div className="toggle-chips" role="group" aria-label="투수 역할">
-              {ROLE_CHOICES.map(([r, label]) => (
+              {ROLE_CHOICES.filter(([r]) => feat.staff || r === 'ace' || r === 'pen').map(([r, label]) => (
                 <button key={r} type="button" className={`btn-small ${role === r ? 'btn-small--on' : ''}`} aria-pressed={role === r}
                   onClick={() => g.act((st) => { setPitcherRole(st, p.id, r) }, r === 'pen' ? 'setup' : r === 'ace' ? 'ace' : r)}>
                   {label}
@@ -199,17 +201,17 @@ export function PlayerCard({ id }: { id: string }) {
                 onClick={() => g.act((st) => { st.pinnedStarters = pinned ? st.pinnedStarters.filter((x) => x !== p.id) : [...st.pinnedStarters, p.id]; if (st.pinchHitterId === p.id) st.pinchHitterId = null }, 'starter')}>
                 {pinned ? '주전 고정됨 · 해제' : `${POSITION_LABEL[p.position]} 주전으로 고정`}
               </button>
-              <button type="button" className={`btn-small ${pinch ? 'btn-small--on' : ''}`} aria-pressed={pinch} disabled={pinned}
+              {feat.staff && <button type="button" className={`btn-small ${pinch ? 'btn-small--on' : ''}`} aria-pressed={pinch} disabled={pinned}
                 onClick={() => g.act((st) => { st.pinchHitterId = pinch ? null : p.id }, 'pinch_hitter')}>
                 {pinch ? '대타 지정됨 · 해제' : '대타로 지정'}
-              </button>
+              </button>}
             </div>
           )}
           <p className="p faint">
-            {pitcher
+            {!feat.staff ? '' : pitcher
               ? '필승조는 7회부터 접전에 두 이닝씩, 마무리는 9회 이후 1~3점 차로 앞설 때 나온다. 선수단 탭 마운드 칸에서 끌어다 놓아도 된다.'
               : '대타는 벤치에 있을 때만, 공식전 7회 이후 접전에서 약한 타자 대신 한 번 나간다. 지정하지 않으면 클러치로 밝혀진 벤치 선수가 맡는다.'}
-            {' '}성장은 공식전에 실제로 나간 만큼 빨라진다(거의 못 나가면 0.8배, 꾸준히 나가면 1배). 경기가 없는 달은 직전 대회의 출전을 따른다.
+            {feat.staff ? ' ' : ''}성장은 공식전에 실제로 나간 만큼 빨라진다(거의 못 나가면 0.8배, 꾸준히 나가면 1배). 경기가 없는 달은 직전 대회의 출전을 따른다.
           </p>
         </section>
       )}
@@ -261,10 +263,10 @@ function PersonCard({ p, own }: { p: Player; own: boolean }) {
       {own && (
         <>
           {wantsTalk(p) && <p className="callout p">감독과 이야기하고 싶어 한다.</p>}
-          <button type="button" className="btn-small" disabled={!canTalk(s, p.id)}
+          {features(s).talk && <button type="button" className="btn-small" disabled={!canTalk(s, p.id)}
             onClick={() => g.act((st) => talkTo(st, p.id), 'talk')}>
             면담하기 · 관찰 포인트 1
-          </button>
+          </button>}
           <p className="p faint">사기는 성장 속도와 공식전 접전 집중력에 영향을 준다. 목표를 이루면 사기가 오르고 더 열심히 한다.</p>
         </>
       )}
