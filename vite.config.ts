@@ -14,6 +14,8 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.ts'],
+    // Engine tests run game simulations; CI runners are slower than a laptop.
+    testTimeout: 30000,
     environment: 'node',
   },
 })
