@@ -2,6 +2,7 @@
 // tournament months, the player of the month, training results, what was found, what comes next.
 
 import { STAT_LABEL } from '../../engine/constants.ts'
+import { currentGrade } from '../../engine/player.ts'
 import { TRAINING_NAME } from '../../engine/mastery.ts'
 import { currentMonth, MONTH_INFO, userSchool, type MonthSummary } from '../../engine/season.ts'
 import { battingRates, era, innings, rate3, type StatLine, type TeamTotals } from '../../engine/stats.ts'
@@ -20,6 +21,25 @@ function rankLine(first: MonthSummary, last: MonthSummary): string {
   const vs = gap >= 5 ? '전력보다 잘 싸우고 있다' : gap <= -5 ? '전력만큼 성적이 나지 않고 있다' : '전력만큼 하고 있다'
   return `전국 ${last.rankAfter}위, ${change}. 팀 전력은 전국 ${last.strengthRank}위라 ${vs}.`
 }
+
+/** Lead with how much the team grew; say nothing when it did not (3rd-years leaving, etc.). */
+function strengthLine(before?: number, after?: number): string | null {
+  if (before === undefined || after === undefined || after - before < 0.5) return null
+  const a = currentGrade(before)
+  const b = currentGrade(after)
+  return a !== b
+    ? `팀 전력이 ${a}에서 ${b}가 됐다 (${before.toFixed(0)} → ${after.toFixed(0)}).`
+    : `팀 전력 ${before.toFixed(0)} → ${after.toFixed(0)}. 지는 동안에도 팀은 크고 있다.`
+}
+
+const GOAL_NOTE: Record<string, string> = {
+  '주말리그 첫 승': '꼴찌 학교의 첫 공식전 승리다.',
+  '전국 50위 안으로': '부임할 때는 전국 64위였다.',
+  '전국대회 예선 진출': '주말리그 조 4위 안에 들었다.',
+  '전국대회 본선 진출': '전국 8강 무대다.',
+  '전국대회 우승': '전국 꼴찌에서 3년 만에 정상.',
+}
+const goalNote = (t: string) => GOAL_NOTE[t] ?? ''
 
 const playerScore = (l: StatLine) => ({
   bat: l.pa >= 4 ? l.h + l.xbh + 3 * l.hr + l.bb + l.rbi + l.sb - 0.3 * l.k : -1,
@@ -51,12 +71,22 @@ export function MonthReportPage() {
 
   const { runYear, month } = currentMonth(s)
   const next = MONTH_INFO[month]
+  const goalsMet = reports.flatMap((r) => r.goalsMet ?? [])
+  const growthLine = strengthLine(c.first?.strengthBefore, c.last?.strengthAfter)
 
   return (
     <main className="app app--bare stack-lg">
       <TopBar title={reportTitle(reports)} onBack={nav.back} />
 
+      {goalsMet.map((t) => (
+        <div key={t} className="goal-met">
+          올해 목표 달성 · {t}
+          <small>{goalNote(t)}</small>
+        </div>
+      ))}
+
       <section className="card stack">
+        {growthLine && <p className="p" style={{ fontWeight: 700 }}>{growthLine}</p>}
         {games.length > 0 && (
           <div className="stat-pair">
             <div className="kpi"><div className="kpi__label">전적</div><div className="kpi__value">{wins}승 {games.length - wins}패</div></div>

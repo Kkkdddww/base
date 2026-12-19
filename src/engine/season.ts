@@ -6,6 +6,7 @@ import { addGame, addLine, emptyLine, emptyTotals, gameLines, type StatLine, typ
 import type { TalentId } from './talent.ts'
 import { monthAt } from './calendar.ts'
 import { isLastSummer } from './career.ts'
+import { checkSeasonGoals } from './seasonGoal.ts'
 import { monthlyScenes, transferRumor as rumorFor, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiEvaluate, aiKnows } from './talent.ts'
@@ -64,6 +65,8 @@ export interface MonthReport {
   results: { tournament: TournamentId; result: TournamentResult }[]
   /** 월간 결산 numbers (missing in reports made before it existed). */
   summary?: MonthSummary
+  /** Season goals met this month (seasonGoal.ts). */
+  goalsMet?: string[]
 }
 
 /** What the month report screen shows besides the lines (월간 결산). */
@@ -80,6 +83,9 @@ export interface MonthSummary {
   lines: { id: string; line: StatLine }[]
   /** Growth this month, biggest first (top 6): total gain, the two biggest stats, how he trained. */
   growth: { id: string; gain: number; top: [Stat, number][]; focus: Stat[]; drill: TalentId | null }[]
+  /** Our team strength before and after this month. */
+  strengthBefore?: number
+  strengthAfter?: number
 }
 
 /**
@@ -140,6 +146,10 @@ export interface GameState {
   reports: MonthReport[]
   /** Best tournament result per run year, e.g. "전국대회 본선 4강". */
   bestResult: Record<number, string>
+  /** Season goals met, as `${runYear}:${id}` (seasonGoal.ts). */
+  seasonGoalsDone?: string[]
+  /** Our team strength at the end of last month (for the month report's growth line). */
+  lastStrength?: number
   /** What the manager knows about hidden talents, by player id (discovery.ts). Truth stays on the player. */
   discovery: DiscoveryBook
   /** This month's observation points and what has been learned besides talents (observation.ts). */
@@ -645,7 +655,11 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     national: tournament && book.league!.games > 0 ? book.league! : null,
     lines: Object.entries(monthLines).filter(([id]) => user.players.some((p) => p.id === id)).map(([id, line]) => ({ id, line })),
     growth: growth.sort((a, b) => b.gain - a.gain).slice(0, 6).map((x) => ({ ...x, gain: Math.round(x.gain * 10) / 10 })),
+    strengthBefore: state.lastStrength ?? ours,
+    strengthAfter: ours,
   }
+  state.lastStrength = ours
+  report.goalsMet = checkSeasonGoals(state, runYear)
 
   monthlyMorale(user.players, { month, monthIndex: state.monthIndex, starters: ourStarters })
   report.lines.push(...checkStandingGoals(user.players))

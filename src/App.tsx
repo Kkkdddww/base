@@ -53,7 +53,7 @@ function RunScreens() {
   const [seen, setSeen] = useState(g.lastReports)
   if (seen !== g.lastReports) {
     setSeen(g.lastReports)
-    if (g.lastReports.some((r) => r.games.length > 0 || r.draft.length > 0)) setStack([{ kind: 'report' }])
+    if (g.lastReports.some((r) => r.games.length > 0 || r.draft.length > 0 || (r.goalsMet?.length ?? 0) > 0)) setStack([{ kind: 'report' }])
   }
 
   // New screen → start at the top.

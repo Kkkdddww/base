@@ -2,6 +2,7 @@
 // goals, so AI strength and the validated tables don't move. Goal choices use seeded rolls of
 // their own (player id + year), never the main RNG.
 
+import { isLastSummer } from './career.ts'
 import { MORALE, POSITION_GROUP } from './constants.ts'
 import { addMorale, is, moraleOf } from './personality.ts'
 import { bestOtherPotential, currentOverall, currentPotential } from './player.ts'
@@ -147,12 +148,12 @@ export function monthlyMorale(team: readonly Player[], m: MoraleMonth): void {
     const before = moraleOf(p)
     if (m.starters.has(p.id)) {
       if (before < 0) addMorale(p, 1)
+    } else if (p.schoolYear === 3 && isLastSummer(m.month)) {
+      // A 3rd-year's last summer on the bench.
+      addMorale(p, -1)
     } else if (is(p, 'competitor')) {
-      addMorale(p, -1)
-    } else if (p.schoolYear === 3 && m.month >= 3 && m.month <= 9) {
-      // A 3rd-year's time is running out.
-      addMorale(p, -1)
-    } else if (!is(p, 'hardWorker') && !is(p, 'shy') && p.career.monthsBench % 2 === 0) {
+      if (p.career.monthsBench % MORALE.benchEvery.competitor === 0) addMorale(p, -1)
+    } else if (!is(p, 'hardWorker') && !is(p, 'shy') && p.career.monthsBench % MORALE.benchEvery.other === 0) {
       addMorale(p, -1)
     }
     if (before > 0 && moraleOf(p) === before && m.monthIndex % 3 === 0) addMorale(p, -1)

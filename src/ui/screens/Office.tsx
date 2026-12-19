@@ -19,6 +19,9 @@ import { useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
 import { useNav } from '../nav.tsx'
 import { combine, reportTitle } from '../report.ts'
+import { moraleOf } from '../../engine/personality.ts'
+import { Icon } from '../components/Icon.tsx'
+import { seasonGoals } from '../../engine/seasonGoal.ts'
 import { features, monthTasks, type Task } from '../unlocks.ts'
 
 const SCHOOL_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]
@@ -40,6 +43,7 @@ export function Office() {
   const rank = s.rank[user.id] ?? 64
   const pendingFreshmen = s.freshmanCandidates !== null
   const open = features(s)
+  const goals = s.finished ? [] : seasonGoals(s, runYear)
   const tasks = monthTasks(s, g.save)
   const runTask = (t: Task) => {
     track('decision', { type: 'task_click' })
@@ -51,9 +55,12 @@ export function Office() {
     }
   }
 
+  // Complaints: only the two unhappiest get a badge; the rest are one line (첫 시즌 보완 3번).
+  const unhappy = user.players.filter(wantsTalk).sort((a, b) => moraleOf(a) - moraleOf(b))
+  const badged = new Set(unhappy.slice(0, 2).map((p) => p.id))
   const watch = user.players.flatMap((p) => {
     const notes: { tone: 'warn' | 'primary' | 'plain' | 'danger'; text: string }[] = []
-    if (wantsTalk(p)) notes.push({ tone: 'danger', text: '불만 · 면담 원함' })
+    if (badged.has(p.id)) notes.push({ tone: 'danger', text: '불만 · 면담 원함' })
     if (p.adaptation) notes.push({ tone: 'warn', text: `${p.adaptation.to === 'P' ? '투수' : '새 포지션'} 적응 ${p.adaptation.elapsed}/${p.adaptation.months}개월` })
     if (p.transfer && !isEligible(s, p)) notes.push({ tone: 'plain', text: `전학 출전 정지 ${p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월` })
     if (!p.adaptation && betterPosition(p, seesAll(s, g.save, p.id))) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
@@ -83,6 +90,18 @@ export function Office() {
           <div className="kpi__value">{currentGrade(strength)} <span className="faint">{strength.toFixed(0)}</span></div>
         </div>
       </section>
+
+      {goals.length > 0 && (
+        <section className="goals" aria-label="올해 목표">
+          <span className="eyebrow">올해 목표</span>
+          {goals.map((x, i) => (
+            <span key={x.id} className={`goal ${x.done ? 'goal--done' : ''}`}>
+              {x.done ? <Icon name="check" size={16} /> : <span className="goal__dot" aria-hidden />}
+              {x.text}{i === 1 && !x.done ? <span className="faint"> · 도전</span> : null}
+            </span>
+          ))}
+        </section>
+      )}
 
       <section className="card stack">
         <div className="spread">
@@ -132,6 +151,7 @@ export function Office() {
             <PlayerRow key={p.id} p={p} onClick={() => nav.push({ kind: 'player', id: p.id })}
               sub={notes.map((n) => <Chip key={n.text} tone={n.tone}>{n.text}</Chip>)} />
           ))}
+          {unhappy.length > 2 && <p className="p faint">그 밖에 {unhappy.length - 2}명도 출전 기회를 원한다. 공식전에 내보내면 풀린다.</p>}
         </section>
       )}
 

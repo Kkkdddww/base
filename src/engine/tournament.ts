@@ -195,10 +195,16 @@ export function roundRobinPairs(n: number, r: number): [number, number][] {
   return pairs
 }
 
+/**
+ * Order the seven rounds are played in (첫 시즌 보완 1번): closely ranked schools meet first, so the
+ * bottom seed opens against the next-weakest and meets the top seed last. Still a full round robin.
+ */
+export const LEAGUE_ROUND_ORDER = [4, 5, 2, 1, 6, 3, 0] as const
+
 export function playLeagueRounds(rng: Rng, book: TournamentBook, groups: LeagueGroup[], entries: Map<string, Entry>, rounds: number) {
   for (const g of groups) {
     for (let k = 0; k < rounds && g.roundsPlayed < 7; k++, g.roundsPlayed++) {
-      for (const [i, j] of roundRobinPairs(8, g.roundsPlayed)) {
+      for (const [i, j] of roundRobinPairs(8, LEAGUE_ROUND_ORDER[g.roundsPlayed])) {
         const home = entries.get(g.schoolIds[(g.roundsPlayed % 2) ? i : j])!
         const away = entries.get(g.schoolIds[(g.roundsPlayed % 2) ? j : i])!
         const { winner, loser, result } = playMatch(rng, book, 'league', `주말리그 ${g.roundsPlayed + 1}차전`, home, away)

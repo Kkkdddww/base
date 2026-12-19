@@ -62,7 +62,7 @@ export async function drawDraftCard(c: CardImage): Promise<Blob> {
   }
   x.fillStyle = '#6B7684'
   x.font = font(600, 30)
-  x.fillText('야구부 감독 (가제)', 130, H - 120)
+  x.fillText('떡잎 - 고교야구 감독', 130, H - 120)
 
   return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), 'image/png'))
 }

@@ -206,3 +206,10 @@
 .reveal-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 0; }
 .reveal-row + .reveal-row { border-top: 1px solid var(--color-bg); }
 .big-grade__value--range { font-size: 40px; line-height: 1.4; }
+.lobby-sub { display: block; font-size: 17px; font-weight: 600; color: var(--color-text-sub); margin-top: 4px; }
+.goals { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 4px; }
+.goal { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-text); }
+.goal--done { color: var(--color-primary-strong); }
+.goal__dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--color-text-sub); }
+.goal-met { background: var(--color-primary-bg); color: var(--color-primary-strong); border-radius: 16px; padding: var(--space-4); font-weight: 700; }
+.goal-met small { display: block; font-weight: 500; color: var(--color-text-sub); margin-top: 4px; font-size: var(--fs-caption); }

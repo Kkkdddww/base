@@ -29,7 +29,7 @@ export function Lobby() {
   return (
     <main className="app app--bare stack-lg">
       <div className="stack">
-        <h1 className="lobby-title">야구부 감독<br />(가제)</h1>
+        <h1 className="lobby-title">떡잎<span className="lobby-sub">고교야구 감독</span></h1>
         <p className="p muted">전국 꼴찌 야구부. 당신에게는 선수의 재능이 보인다. 3년 안에 정상으로.</p>
       </div>
 

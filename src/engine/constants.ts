@@ -455,6 +455,8 @@ export const MORALE = {
   talkMorale: 1,
   /** Players at or below this morale ask for a talk (감독실 "챙겨야 할 선수", 불만 badge). */
   complainAt: -2,
+  /** Bench morale −1 every N bench months (첫 시즌 보완 3번: was 1 for 승부욕·3학년, 2 for others). */
+  benchEvery: { competitor: 2, other: 3 },
   /** Position change (§4.5): a wish fulfilled, or how an unwished move lands by personality. */
   conversion: { wished: 1, shy: -1, fragile: -1, competitor: -1, again: -1 },
 } as const
