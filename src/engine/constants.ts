@@ -229,6 +229,14 @@ export const SCOUT_INTEREST = [
 ] as const
 
 // ── §7.4 Transfers (v0.1 simple version) ────────────────────
+/** Freshman candidates before joining (첫 시즌 개선 1번). */
+export const FRESH_SCOUT = {
+  /** The ceiling shows as this many grades with the true one inside (3 = e.g. "C~A"). */
+  windowGrades: 3,
+  /** Free "잠재력 미리 보기" per device per KST day; after that the button is an ad. */
+  freePreviewsPerDay: 3,
+} as const
+
 /**
  * January and August windows. At the end of the month before, bench players (1st/2nd-years) of other
  * schools ask to move; the user may take one per window. One has a high ceiling (≥ gemPotential,

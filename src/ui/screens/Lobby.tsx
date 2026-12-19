@@ -38,7 +38,8 @@ export function Lobby() {
           <h2 className="h2">오늘의 신입생</h2>
           <span className="faint">{dateLabel(today)} · 모두에게 같은 명단</span>
         </div>
-        <p className="p faint">지금 실력만 보인다. 잠재력은 부임하면 보인다. 이 중 7명을 고른다.</p>
+        <p className="p">이 중 한 명은 지금 F인데, A 이상까지 클 수 있다. 누구일까?</p>
+        <p className="p faint">지금 실력만 보인다. 부임하면 클 수 있는 끝이 범위로 보이고, 7명을 고른다.</p>
         <ul className="list-plain" style={{ gridTemplateColumns: '1fr 1fr', display: 'grid' }}>
           {candidates.map((p) => (
             <li key={p.id} className="hstack">

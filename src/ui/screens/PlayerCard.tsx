@@ -4,7 +4,7 @@
 import { setPitcherRole, staffRoles, type PitcherRole } from '../../engine/lineupEdit.ts'
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
-import { POSITION_LABEL, STAT_LABEL, TRANSFER } from '../../engine/constants.ts'
+import { POSITION_LABEL, STAT_LABEL, TRANSFER, FRESH_SCOUT } from '../../engine/constants.ts'
 import { adaptationMonths, recommendedFocus } from '../../engine/growth.ts'
 import { isLastSummer, monthsLeft } from '../../engine/career.ts'
 import { goalText, wantsTalk } from '../../engine/morale.ts'
@@ -20,6 +20,10 @@ import { useNav } from '../nav.tsx'
 import { findPlayer, isOwn } from '../players.ts'
 import { TalentCard } from './TalentCard.tsx'
 import { features } from '../unlocks.ts'
+import { candidateWindow, isCandidate } from '../candidates.ts'
+import { freshmanRumor, windowLabel } from '../../engine/freshScout.ts'
+import { kstDateSeed } from '../../engine/rng.ts'
+import { previewsUsed, spendPreview } from '../storage.ts'
 import { RecordCard } from '../components/StatTable.tsx'
 
 /** Playing time in words (PLAYING_TIME): never a number. */
@@ -58,6 +62,8 @@ export function PlayerCard({ id }: { id: string }) {
   const stats: readonly Stat[] = pitcher ? PITCH_STATS : BAT_STATS
   const set = (k: Stat) => (pitcher ? p.pitch[k as keyof Player['pitch']] : p.bat[k as keyof Player['bat']])
   const mineGrade = gradePot(p)
+  const cand = isCandidate(s, p.id)
+  const win = cand ? candidateWindow(s, g.save, p) : null
 
   const unlock = () => {
     track('ad_button_click', { placement: isOffer ? 'transfer_other_positions' : 'locked_position' })
@@ -107,10 +113,12 @@ export function PlayerCard({ id }: { id: string }) {
 
       <section className="big-grades">
         <div className="big-grade"><div className="big-grade__label">현재</div><div className="big-grade__value">{gradeNow(p)}</div></div>
-        <div className="big-grade big-grade--pot"><div className="big-grade__label">최대 잠재력</div><div className="big-grade__value">{mineGrade}</div></div>
+        <div className="big-grade big-grade--pot"><div className="big-grade__label">최대 잠재력</div><div className={`big-grade__value ${win && !win.exact ? 'big-grade__value--range' : ''}`}>{win ? windowLabel(win) : mineGrade}</div></div>
       </section>
 
-      <section className="card stack">
+      {cand && <CandidateScout p={p} />}
+
+      {!cand && <section className="card stack">
         <div className="spread">
           <h2 className="h2">포지션별 잠재력</h2>
           {own && <span className="faint">눌러서 전향 검토</span>}
@@ -141,14 +149,14 @@ export function PlayerCard({ id }: { id: string }) {
             {[12, 1, 2].includes(month) ? ' 동계훈련이라 한 달 짧다.' : ' 12~2월 동계훈련에 시작하면 한 달 짧다.'}
           </p>
         )}
-      </section>
+      </section>}
 
       <section className="card stack">
         <h2 className="h2">능력치</h2>
-        <p className="p faint">진한 막대는 지금, 연한 막대는 이 능력치가 클 수 있는 끝.</p>
+        <p className="p faint">{cand ? '진한 막대는 지금. 능력치마다 클 수 있는 끝은 입부하면 보인다.' : '진한 막대는 지금, 연한 막대는 이 능력치가 클 수 있는 끝.'}</p>
         {stats.map((k) => {
           const v = set(k)
-          return <StatBar key={k} label={STAT_LABEL[k]} cur={v.cur} cap={v.cap} grade={currentGrade(v.cur)} />
+          return <StatBar key={k} label={STAT_LABEL[k]} cur={v.cur} cap={cand ? 0 : v.cap} grade={currentGrade(v.cur)} />
         })}
       </section>
 
@@ -316,3 +324,28 @@ function GrowthCard({ p }: { p: Player }) {
 }
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
+
+/** Before joining: the coach's line, and the free/ad preview that shows the exact ceiling. */
+function CandidateScout({ p }: { p: Player }) {
+  const g = useRun()
+  const [day] = useState(() => kstDateSeed(new Date()))
+  const [used, setUsed] = useState(() => previewsUsed(day))
+  const w = candidateWindow(g.state, g.save, p)
+  const free = Math.max(0, FRESH_SCOUT.freePreviewsPerDay - used)
+  const preview = () => {
+    if (free > 0) { spendPreview(day); setUsed(used + 1) } else track('ad_button_click', { placement: 'potential_preview' })
+    g.act((_st, save) => { save.previewed = [...(save.previewed ?? []), p.id] })
+  }
+  return (
+    <section className="card stack">
+      <h2 className="h2">입부 전</h2>
+      <p className="scene">{freshmanRumor(p)}</p>
+      <p className="p faint">중학교 감독의 말은 대체로 맞지만 늘 맞지는 않는다. 클 수 있는 끝은 관찰할 때마다 한 등급씩 좁아지고, 입부하면 정확히 보인다.</p>
+      {!w.exact && (
+        <button type="button" className="btn-small" onClick={preview}>
+          {free > 0 ? `잠재력 미리 보기 · 오늘 무료 ${free}회` : '잠재력 미리 보기 · 광고'}
+        </button>
+      )}
+    </section>
+  )
+}

@@ -8,6 +8,8 @@ export interface Save {
   runId: string
   /** Player ids whose other-group position potentials were opened (§10 "광고 보고 열기"). */
   unlocked: string[]
+  /** Freshman candidates whose exact ceiling was previewed before joining (첫 시즌 개선 1번). */
+  previewed?: string[]
   state: GameState
 }
 
@@ -23,6 +25,7 @@ export interface HallEntry {
 }
 
 const SAVE_KEY = 'bm.save'
+const PREVIEW_KEY = 'bm.preview'
 const HALL_KEY = 'bm.hall'
 
 /** Round non-integers to 4 decimals: halves the save (it is ~1.8 MB raw). */
@@ -77,4 +80,18 @@ export function readHall(): HallEntry[] {
 export function addHall(e: HallEntry): void {
   const list = [e, ...readHall()].slice(0, 20)
   try { localStorage.setItem(HALL_KEY, JSON.stringify(list)) } catch { /* ignore */ }
+}
+
+/** Free "잠재력 미리 보기" used today (KST) on this device. */
+export function previewsUsed(day: number): number {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREVIEW_KEY) ?? 'null') as { day: number; n: number } | null
+    return v && v.day === day ? v.n : 0
+  } catch {
+    return 0
+  }
+}
+
+export function spendPreview(day: number): void {
+  try { localStorage.setItem(PREVIEW_KEY, JSON.stringify({ day, n: previewsUsed(day) + 1 })) } catch { /* ignore */ }
 }

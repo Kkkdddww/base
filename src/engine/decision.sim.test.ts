@@ -16,7 +16,8 @@ import {
 import { teamStrength } from './strength.ts'
 import type { FieldPos, Player } from './types.ts'
 
-import { RUMORS } from './clues.ts'
+import { MS_RUMORS, RUMORS } from './clues.ts'
+import { freshmanRumor, potentialWindow, windowMid } from './freshScout.ts'
 
 declare const process: { env: Record<string, string | undefined> }
 const RUN = !!process.env.SIM
@@ -24,7 +25,7 @@ const RUN = !!process.env.SIM
 interface Policy {
   smart: boolean
   /** Freshman pick: potential order, true future (oracle), or potential + personality clue. */
-  pick?: 'current' | 'potential' | 'oracle' | 'clue'
+  pick?: 'current' | 'potential' | 'oracle' | 'clue' | 'range' | 'rangeClue' | 'scout'
   /** Transfer pick: by potential, by current, or a fixed kind when offers carry it. */
   transfer?: 'potential' | 'current' | 'none' | 'gem' | 'trap' | 'ready' | 'clue'
   /** Facilities: 'order' = analysis first, a single id = only that one, 'none'. */
@@ -51,8 +52,32 @@ function bestVisible(p: Player): { pos: FieldPos | 'P'; value: number } {
   return best
 }
 
-function pickBy(s: GameState, how: Policy['pick']): string[] {
+/** What the manager can read before joining (첫 시즌 개선 1번): window midpoint as a ceiling value. */
+const msScore = (p: Player) => {
+  const r = freshmanRumor(p)
+  return MS_RUMORS.effortHigh.includes(r) ? 6 : MS_RUMORS.effortLow.includes(r) ? -6 : MS_RUMORS.mentalWeak.includes(r) ? -2 : 0
+}
+const windowValue = (s: GameState, p: Player, previewed: Set<string>) =>
+  90 - 10 * windowMid(potentialWindow(p, previewed.has(p.id) ? 9 : s.observation.looks[p.id] ?? 0))
+
+function pickBy(s: GameState, how: Policy['pick'], previewed = new Set<string>()): string[] {
   const c = s.freshmanCandidates!
+  const top = (score: (p: Player) => number) => [...c].sort((a, b) => score(b) - score(a) || currentOverall(b) - currentOverall(a)).slice(0, 7).map((p) => p.id)
+  if (how === 'range') return top((p) => windowValue(s, p, previewed))
+  if (how === 'rangeClue') return top((p) => windowValue(s, p, previewed) + msScore(p) + (CLUE[p.personality ?? ''] ?? 0))
+  if (how === 'scout') {
+    // Free previews (year 1 only: one sitting is one day) on the widest promising windows, then
+    // the month's observation points on the next ones, then read the coach and the personality.
+    const promising = () => [...c].filter((p) => !previewed.has(p.id) && !potentialWindow(p, s.observation.looks[p.id] ?? 0).exact)
+      .sort((a, b) => windowValue(s, b, previewed) + msScore(b) - windowValue(s, a, previewed) - msScore(a))
+    if (currentMonth(s).runYear === 1) for (const p of promising().slice(0, 3)) previewed.add(p.id)
+    while (s.observation.points >= 1) {
+      const p = promising().find((x) => !s.observation.done.includes(`${x.id}:training`))
+      if (!p) break
+      observePlayer(s, p.id, 'training')
+    }
+    return top((p) => windowValue(s, p, previewed) + msScore(p) + (CLUE[p.personality ?? ''] ?? 0))
+  }
   if (how === 'current') return pickByCurrent(c)
   if (how === 'oracle') return [...c].sort((a, b) => expected(b) - expected(a)).slice(0, 7).map((p) => p.id)
   if (how === 'clue') return [...c].sort((a, b) => clueScore(b) - clueScore(a)).slice(0, 7).map((p) => p.id)
@@ -192,7 +217,7 @@ it.skipIf(!RUN)('decision balance', () => {
   }
   if (want('toggle')) out.push(table('smart+toggle', { smart: true, toggle: true }, N))
   if (want('pick')) {
-    for (const pick of ['potential', 'clue', 'oracle', 'current'] as const) out.push(table(`pick ${pick}`, { smart: true, pick }, N))
+    for (const pick of (process.env.PICKS?.split(',') ?? ['potential', 'clue', 'oracle', 'current', 'range', 'rangeClue', 'scout']) as Policy['pick'][]) out.push(table(`pick ${pick}`, { smart: true, pick }, N))
   }
   if (want('transfer')) {
     for (const transfer of ['potential', 'clue', 'current', 'none', 'gem', 'trap', 'ready'] as const) out.push(table(`transfer ${transfer}`, { smart: true, transfer }, N))

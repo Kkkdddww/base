@@ -102,12 +102,34 @@ export const RUMORS: Record<SceneKind, readonly string[]> = {
   ],
 }
 
+/** What a freshman candidate's middle-school coach says (첫 시즌 개선 1번), same odds as transfers. */
+export const MS_RUMORS: Record<SceneKind, readonly string[]> = {
+  effortHigh: [
+    '중학교 감독 말로는 훈련장 불을 제일 늦게 끄는 아이라고 한다',
+    '중학교 때 쉬는 날에도 혼자 공을 던지러 나왔다고 한다',
+    '한 번 짚어 준 것은 다음 날 고쳐 왔다고 한다',
+  ],
+  effortLow: [
+    '중학교 감독 말로는 시킨 것만 한다고 한다',
+    '중학교 때 개인 훈련은 거의 안 했다는 이야기가 있다',
+    '재능은 있는데 게으르다는 소리를 자주 들었다고 한다',
+  ],
+  mentalStrong: [
+    '중학교 결승에서도 평소처럼 쳤다고 한다',
+    '실수해도 금방 털어낸다는 평이다',
+  ],
+  mentalWeak: [
+    '중학교 때 큰 경기만 되면 손이 떨렸다는 이야기가 있다',
+    '연습 때와 시합 때가 딴사람 같다는 소리를 들었다고 한다',
+  ],
+}
+
 /** One rumor about work habits or nerves, chosen by its own seeded roll so it can be wrong (§9). */
-export function transferRumor(rng: Rng, p: Player): string {
+export function transferRumor(rng: Rng, p: Player, table: Record<SceneKind, readonly string[]> = RUMORS): string {
   const mental = chance(rng, 0.4)
   const truth = trueKind(p, mental)
   const kind: SceneKind = truth && chance(rng, TRANSFER.rumorTruth)
     ? truth
     : mental ? pick(rng, ['mentalStrong', 'mentalWeak'] as const) : pick(rng, ['effortHigh', 'effortLow'] as const)
-  return pick(rng, RUMORS[kind])
+  return pick(rng, table[kind])
 }
