@@ -7,7 +7,7 @@ import type { TalentId } from './talent.ts'
 import { monthAt } from './calendar.ts'
 import { isLastSummer } from './career.ts'
 import { checkSeasonGoals } from './seasonGoal.ts'
-import { monthlyScenes, transferRumor as rumorFor, type Clue } from './clues.ts'
+import { monthlyScenes, monthlySigns, spotSign, transferRumor as rumorFor, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiEvaluate, aiKnows } from './talent.ts'
 import { tickTraining, trainingMultipliers } from './mastery.ts'
@@ -15,23 +15,28 @@ import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
 import {
-  CARD, FACILITY, LAST_SEASON, MORALE, RANK_POINTS, RIVALRY, STARTING_ROSTER, SYSTEMS, TRANSFER, TUTORIAL, type LeadId,
+  CARD, FACILITY, LAST_SEASON, MEMO, MORALE, RANK_POINTS, RIVALRY, SLUMP, STARTING_ROSTER, SYSTEMS, TEST, TRANSFER, TUTORIAL, type LeadId,
 } from './constants.ts'
-import { openMonth, rollCondition, rollDesire, shownCard, type Awakening, type ShownCard } from './card.ts'
+import {
+  openMonth, rollCondition, rollDesire, shownCard, testResult, wentCold, type Awakening, type ShownCard, type TestPos, type TestResult,
+} from './card.ts'
 import { leadOf, leadPlayerId, makeLeads } from './leads.ts'
-import type { Memo } from './memo.ts'
+import {
+  dropLeavers, judgeGames, judgeOpening, judgeTest, memoTags, openMemo, slotOf, standsLow,
+  type Memo, type MemoTag, type OurGame, type Slot, type Verdict,
+} from './memo.ts'
 import {
   facilityGrowth, facilityStats, fatigueCarry, nextCost, noFacilities, observationBonus, type Facilities, type FacilityId,
 } from './facility.ts'
 import { simulateGame } from './game.ts'
 import type { Dugout, ShowdownNote } from './showdown.ts'
 import {
-  checkStandingGoals, chooseGoal, conversionMorale, failGoal, groupOf, monthlyMorale, reachGoal, tournamentMorale,
+  checkStandingGoals, chooseGoal, conversionMorale, failGoal, monthlyMorale, reachGoal, tournamentMorale,
 } from './morale.ts'
 import { addMorale, moraleGrowth } from './personality.ts'
 import { projectedRanks, runDraft, scoutsInStands, type DraftPick } from './draft.ts'
 import { applyMonthlyGrowth, changePosition, recommendedFocus } from './growth.ts'
-import { bestOtherPotential, currentOverall, currentPotential, gradeIndex, pitcherOverall, potentialGrade } from './player.ts'
+import { bestOtherPotential, currentOverall, currentPotential, gradeIndex, overallAt, pitcherOverall, potentialGrade } from './player.ts'
 import { createRng, deriveSeed, hashString, shuffle } from './rng.ts'
 import {
   aiFreshmen, assignRoles, autoLineup, recordBattery, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
@@ -77,6 +82,18 @@ export interface MonthReport {
   goalsMet?: string[]
   /** 각성 at the start of the month that follows (card.ts). */
   awakenings?: Awakening[]
+  /** 슬럼프 that begins there. */
+  slump?: string | null
+  /** 감독 메모 judged this month or as the next one opened (memo.ts). */
+  memos?: Verdict[]
+}
+
+/** One 포지션 테스트 and what it said. */
+export interface PositionTest {
+  playerId: string
+  pos: TestPos
+  result: TestResult
+  monthIndex: number
 }
 
 /** What the month report screen shows besides the lines (월간 결산). */
@@ -166,6 +183,8 @@ export interface GameState {
   eye: number
   /** 감독 메모, oldest first (memo.ts). */
   memos: Memo[]
+  /** 포지션 테스트, oldest first. */
+  tests: PositionTest[]
   /** What the manager knows about hidden talents, by player id (discovery.ts). Truth stays on the player. */
   discovery: DiscoveryBook
   /** This month's observation points and what has been learned besides talents (observation.ts). */
@@ -349,21 +368,12 @@ const ageGrow = (p: Player, month: Month) => {
  * The conversion tutorial player (§4.7) gets a March scene that points at the better group in
  * behavior only. His other-group potentials stay locked until the manager looks (observation or ad).
  */
-function tutorialHint(existing: Player[]): Clue[] {
+function tutorialHint(existing: Player[], runSeed: number): Clue[] {
   const gap = (p: Player) => gradeIndex(potentialGrade(currentPotential(p))) - gradeIndex(potentialGrade(bestOtherPotential(p).value))
   const p = existing.find((x) => x.schoolYear === 2 && x.position !== 'P' && gap(x) >= 2)
-  if (!p) return []
-  const to = bestOtherPotential(p).pos
-  const group = groupOf(to)
-  return [{ runYear: 1, month: 3, playerId: p.id, text: `${p.name}: ${TUTORIAL_SCENES[group as keyof typeof TUTORIAL_SCENES]}` }]
+  const sign = p && spotSign(p, 1, 3, createRng(hashString(`sign:${runSeed}`)))
+  return sign ? [sign] : []
 }
-
-const TUTORIAL_SCENES = {
-  C: '불펜에서 투수 공을 대신 받아 주는데, 미트 소리가 남달랐다. 2루 송구도 곧게 뻗었다',
-  IF: '내야 펑고를 대신 받아 주는데, 첫발이 빠르고 송구가 정확했다',
-  OF: '외야 뜬공을 끝까지 쫓아가 잡더니, 홈까지 한 번에 던졌다',
-  P: '캐치볼을 하는데 공 끝이 살아서 들어왔다',
-} as const
 
 export function newGame(dateSeed: number, runSeed: number): GameState {
   const rng = createRng(deriveSeed(runSeed, 0x1))
@@ -375,6 +385,7 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
   // v2.3: our 20 = the five leads + 8 members + 7 freshmen (from a seed of their own).
   const members = supportMembers(createRng(deriveSeed(runSeed, 0x20)))
   userOf(schools).players = [...makeLeads(), ...members]
+  const hint = tutorialHint(members, runSeed)
   const rivalId = pickRival(schools)
   markScoutingSchools(schools, runSeed, rivalId)
   // Aging AI rosters used the growth function, which logs careers; start everyone clean.
@@ -414,13 +425,14 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     rank: {},
     draftHistory: [],
     alumni: [],
-    clues: tutorialHint(members),
-    tutorialId: tutorialHint(members)[0]?.playerId ?? null,
+    clues: hint,
+    tutorialId: hint[0]?.playerId ?? null,
     reports: [],
     bestResult: {},
     honor: 0,
     eye: 0,
     memos: [],
+    tests: [],
     discovery: {},
     observation: newObservation(0, 1),
     facilities: noFacilities(),
@@ -443,7 +455,55 @@ export function afterTutorial(state: GameState): void {
   baek.desire = (baek.desire ?? 0) + TUTORIAL.desire
   state.honor += TUTORIAL.honor
   state.eye += TUTORIAL.eye
-  state.memos.push({ playerId: baek.id, tag: 'awaken', monthIndex: state.monthIndex, state: 'open' })
+  state.memos.push({ playerId: baek.id, tag: 'awaken', monthIndex: state.monthIndex, at: cardOf(state, baek).label, state: 'open' })
+  state.tests.push({ playerId: leadPlayerId('song'), pos: 'C', result: 'rise', monthIndex: -1 })
+}
+
+// ── 감독 메모 · 포지션 테스트 (v2.3) ─────────────────────────
+
+const usedNow = (state: GameState, xs: readonly { monthIndex: number }[]) => xs.filter((x) => x.monthIndex === state.monthIndex).length
+
+/** What is left of this month's tests. A right [숨은 재능] guess gives one more. */
+export function testSlot(state: GameState): Slot {
+  const extra = state.memos.filter((m) => m.tag === 'talent' && m.state === 'hit' && m.judged === state.monthIndex).length
+  return slotOf(usedNow(state, state.tests), TEST.free + extra, TEST.ad)
+}
+export const memoSlot = (state: GameState): Slot => slotOf(usedNow(state, state.memos), MEMO.free, MEMO.ad)
+
+/** Whether the manager has seen him there: his own position, one he came from, or a tested one. */
+export const spotKnown = (state: GameState, p: Player, pos: TestPos) =>
+  p.position === pos || p.conversions.some((c) => c.from === pos) || state.tests.some((t) => t.playerId === p.id && t.pos === pos)
+
+/** How his card reads in another place this month. */
+export const cardAt = (state: GameState, p: Player, pos: TestPos): ShownCard =>
+  shownCard(p, { month: currentMonth(state).month, cleanup: false }, overallAt(p, pos))
+
+/** Stand one of ours in another position for a day: how it compares, and the guess it settles. */
+export function testPosition(state: GameState, playerId: string, pos: TestPos): { result: TestResult; verdict: Verdict | null } {
+  const p = userSchool(state).players.find((x) => x.id === playerId)
+  if (!p || spotKnown(state, p, pos) || !testSlot(state)) throw new Error('test not available')
+  const result = testResult(p, pos)
+  state.tests.push({ playerId, pos, result, monthIndex: state.monthIndex })
+  return { result, verdict: result === 'rise' ? judgeTest(state, p, pos, cardAt(state, p, pos).label) : null }
+}
+
+/** The tags that can go on his card now (none while one is open). */
+export function memoChoices(state: GameState, p: Player): MemoTag[] {
+  if (openMemo(state.memos, p.id)) return []
+  const l = lineupFor(state, userSchool(state))
+  return memoTags(p, {
+    monthIndex: state.monthIndex,
+    games: playsThisMonth(state) && isEligible(state, p),
+    starts: l.ace.id === p.id || l.batters.some((x) => x.id === p.id),
+    low: standsLow(p, cardOf(state, p, l.batters[CARD.cleanupSlot]?.id)),
+    tested: state.tests.filter((t) => t.playerId === p.id).length,
+  })
+}
+
+export function pinMemo(state: GameState, playerId: string, tag: MemoTag): void {
+  const p = userSchool(state).players.find((x) => x.id === playerId)
+  if (!p || !memoSlot(state) || !memoChoices(state, p).includes(tag)) throw new Error('memo not available')
+  state.memos.push({ playerId, tag, monthIndex: state.monthIndex, at: cardOf(state, p).label, state: 'open' })
 }
 
 /** Last season's points, so the run opens with us 64th ("지난해 성적") whoever is on the team now. */
@@ -576,6 +636,9 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
   const rng = createRng(state.rngState)
   const user = userSchool(state)
   const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [], results: [], discoveries: [] }
+  // What the cards said when the button was pressed.
+  const cleanup = cleanupId(state)
+  for (const p of user.players) p.lastGrade = cardOf(state, p, cleanup).grade
 
   // ① Events.
   if (month === 3) report.lines.push(`${runYear}년차 시작: 신입생 ${STARTING_ROSTER.freshmenPicks}명이 입부했다`)
@@ -642,15 +705,20 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
   // Records (선수 기록): this month's lines, added to each player's year.
   const team = emptyTotals()
   const monthLines: Record<string, StatLine> = {}
+  const ourGames: OurGame[] = []
   for (const g of played) {
     const side = g.home ? 'home' : 'away'
     addGame(team, g.result, side)
-    for (const [id, l] of Object.entries(gameLines(g.result, side))) addLine(monthLines[id] ??= emptyLine(), l)
+    const lines = gameLines(g.result, side)
+    ourGames.push({ lines, won: g.won, showdowns: g.showdowns?.length ?? 0 })
+    for (const [id, l] of Object.entries(lines)) addLine(monthLines[id] ??= emptyLine(), l)
   }
   for (const p of user.players) {
     const l = monthLines[p.id]
     if (l) addLine((p.stats ??= {})[runYear] ??= emptyLine(), l)
   }
+
+  const verdicts = judgeGames(state, user.players, ourGames, (p) => cardOf(state, p, cleanup))
 
   // Watching our official games is free evidence for hidden talents (observation.ts).
   const seen = gameEvidence(
@@ -710,7 +778,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
       const gains = applyMonthlyGrowth(p, {
         month, starter: isRegular(p), play,
         statMultipliers: s.isUser ? trainingMultipliers(state.discovery, p) : undefined,
-        extra: s.isUser ? moraleGrowth(p) * facilityGrowth(state.facilities, month, play) : undefined,
+        extra: s.isUser ? moraleGrowth(p) * facilityGrowth(state.facilities, month, play) * (p.slump === undefined ? 1 : SLUMP.growth) : undefined,
         statExtra: s.isUser ? facilityStats(state.facilities) : undefined,
       })
       if (s.isUser) {
@@ -751,7 +819,8 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
   }
 
   // ④ Clues.
-  report.clues = monthlyScenes(rng, user.players, runYear, month)
+  const found = (p: Player) => state.tests.some((t) => t.playerId === p.id && t.result === 'rise')
+  report.clues = [...monthlySigns(user.players, { runSeed: state.runSeed, monthIndex: state.monthIndex, runYear, month }, found), ...monthlyScenes(rng, user.players, runYear, month)]
   state.clues.push(...report.clues)
   if (state.clues.length > 120) state.clues.splice(0, state.clues.length - 120)
 
@@ -784,6 +853,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
     if (state.dhId && !user.players.some((p) => p.id === state.dhId)) state.dhId = null
     state.setupIds = state.setupIds.filter((id) => user.players.some((p) => p.id === id))
     state.battingOrder = null
+    state.memos = dropLeavers(state.memos, user.players)
   }
   if (month === 11) {
     const gone = state.draftHistory.filter((d) => d.runYear === runYear && d.pick === null)
@@ -823,11 +893,20 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
   }
   // The coming month's cards (v2.3): 간절함, conditions, awakenings.
   if (!state.finished) {
-    report.awakenings = openMonth(user.players, {
-      runSeed: state.runSeed, monthIndex: state.monthIndex, month: currentMonth(state).month, playedYear: runYear, cleanupId: cleanupId(state),
-      played: { games: played.length, won: played.filter((g) => g.won).length, appeared: new Set(Object.keys(monthLines)) },
+    const next = { month: currentMonth(state).month, cleanupId: cleanupId(state) }
+    const opening = openMonth(user.players, {
+      ...next, runSeed: state.runSeed, monthIndex: state.monthIndex, playedYear: runYear,
+      expected: new Set(state.memos.filter((m) => m.state === 'open' && m.tag === 'awaken').map((m) => m.playerId)),
+      played: {
+        games: played.length, won: played.filter((g) => g.won).length, appeared: new Set(Object.keys(monthLines)),
+        cold: new Set(user.players.filter((p) => wentCold(ourGames.flatMap((g) => g.lines[p.id] ?? []))).map((p) => p.id)),
+      },
     })
+    report.awakenings = opening.awakenings
+    report.slump = opening.slump
+    verdicts.push(...judgeOpening(state, user.players, opening, runYear, (p) => cardOf(state, p, next.cleanupId)))
   }
+  report.memos = verdicts
   if (!state.finished) refreshObservation(state.observation, state.monthIndex, currentMonth(state).runYear, observationBonus(state.facilities))
   state.rngState = rng.state()
   state.reports.push(report)

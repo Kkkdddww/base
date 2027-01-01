@@ -9,6 +9,7 @@ export function reportEvents(state: GameState, report: MonthReport): TrackEvent[
   for (const r of report.results) {
     out.push({ name: 'tournament_end', props: { year, tournament: r.tournament, result: r.result } })
   }
+  for (const { playerId, tag, hit } of report.memos ?? []) out.push({ name: 'memo_hit', props: { playerId, tag, hit } })
   if (report.month === 9) {
     const drafted = report.draft.filter((d) => d.round !== null)
     out.push({

@@ -120,9 +120,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       persist() // saved before the next month is played (§2)
       writeTurn(null)
       const st = live.current!.state
-      // A skip stops for anything worth a look: a tournament, a choice, the draft, a card that turned gold.
+      // A skip stops for anything worth a look: a tournament, a choice, the draft, a card that turned gold, a right guess.
       if (!t.skip || s.finished || t.reports.length >= 12 || st.freshmanCandidates || st.transferOffers
-        || MONTH_INFO[monthAt(st.monthIndex).month].tournament || report.draft.length > 0 || report.awakenings?.length) break
+        || MONTH_INFO[monthAt(st.monthIndex).month].tournament || report.draft.length > 0 || report.awakenings?.length
+        || report.memos?.some((v) => v.hit)) break
     }
     turn.current = null
     setScene(over)

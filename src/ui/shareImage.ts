@@ -1,19 +1,19 @@
-// Draft card as a PNG for sharing (§10-7 "이미지로 공유하기"). Canvas only, no libraries.
+// Cards as a PNG for sharing (§10-7 "이미지로 공유하기"): the draft card, a right guess, a hidden talent.
+// Canvas only, no libraries.
 
 export interface CardImage {
-  dateLabel: string
+  top: string
   name: string
-  school: string
   headline: string
-  entry: string
-  final: string
+  /** Before and after: [label, grade]. */
+  boxes: [[string, string], [string, string]]
   story: string[]
 }
 
 const W = 1080
 const H = 1350
 
-export async function drawDraftCard(c: CardImage): Promise<Blob> {
+export async function drawCard(c: CardImage): Promise<Blob> {
   await document.fonts?.ready
   const canvas = document.createElement('canvas')
   canvas.width = W
@@ -28,7 +28,7 @@ export async function drawDraftCard(c: CardImage): Promise<Blob> {
 
   x.fillStyle = '#6B7684'
   x.font = font(600, 36)
-  x.fillText(`${c.dateLabel} · ${c.school}`, 130, 170)
+  x.fillText(c.top, 130, 170)
   x.fillStyle = '#191F28'
   x.font = font(800, 84)
   x.fillText(c.name, 130, 290)
@@ -36,7 +36,6 @@ export async function drawDraftCard(c: CardImage): Promise<Blob> {
   x.font = font(800, 64)
   x.fillText(c.headline, 130, 400)
 
-  // Entry → graduation grades.
   const box = (bx: number, label: string, grade: string, pot: boolean) => {
     x.fillStyle = pot ? '#E8F3FF' : '#F2F4F6'
     roundRect(x, bx, 470, 380, 240, 36)
@@ -47,8 +46,8 @@ export async function drawDraftCard(c: CardImage): Promise<Blob> {
     x.font = font(800, 140)
     x.fillText(grade, bx + 40, 670)
   }
-  box(130, '입학', c.entry, false)
-  box(570, '졸업', c.final, true)
+  box(130, ...c.boxes[0], false)
+  box(570, ...c.boxes[1], true)
 
   x.font = font(500, 36)
   let y = 810

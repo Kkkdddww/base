@@ -2,12 +2,14 @@
 // tournament months, the player of the month, who grew most, the month's scenes, what comes next.
 
 import { STAT_LABEL, SYSTEMS } from '../../engine/constants.ts'
+import { MEMO_LABEL } from '../../engine/memo.ts'
 import { currentGrade } from '../../engine/player.ts'
 import { TRAINING_NAME } from '../../engine/mastery.ts'
 import { currentMonth, MONTH_INFO, userSchool, type MonthSummary } from '../../engine/season.ts'
 import { TACTIC_LABEL } from '../../engine/showdown.ts'
 import { battingRates, era, innings, rate3, type StatLine, type TeamTotals } from '../../engine/stats.ts'
-import { combine, reportTitle } from '../report.ts'
+import { hitText, rateText } from '../format.ts'
+import { combine, missLines, reportTitle } from '../report.ts'
 import type { Player, Stat } from '../../engine/types.ts'
 import { Avatar, Chip, TopBar } from '../components/common.tsx'
 import { useRun } from '../gameContext.ts'
@@ -76,7 +78,13 @@ export function MonthReportPage() {
   const growthLine = strengthLine(c.first?.strengthBefore, c.last?.strengthAfter, wins * 2 < games.length)
   const growers = SYSTEMS.training ? c.growth : c.growth.slice(0, 3)
   const found = SYSTEMS.observation ? reports.flatMap((r) => r.discoveries) : []
-  const scenes = reports.flatMap((r) => r.clues).slice(-4)
+  // Signs first: they are the ones worth following up.
+  const clues = reports.flatMap((r) => r.clues).reverse()
+  const scenes = [...clues.filter((x) => x.sign), ...clues.filter((x) => !x.sign)].slice(0, 4)
+  const hits = reports.flatMap((r) => r.memos ?? []).filter((v) => v.hit)
+  const misses = missLines(s, reports)
+  const judged = hits.length + misses.length
+  const monthRate = `${hits.length}/${judged} (${Math.round((100 * hits.length) / Math.max(1, judged))}%)`
 
   return (
     <main className="app app--bare stack-lg">
@@ -119,8 +127,6 @@ export function MonthReportPage() {
         )}
       </section>
 
-      {c.team && c.national && <Performance team={c.team} national={c.national} />}
-
       {(mvp || grower) && (
         <section className="card stack">
           <span className="eyebrow">이번 달의 한 사람</span>
@@ -154,6 +160,25 @@ export function MonthReportPage() {
         </section>
       )}
 
+      {hits.length + misses.length > 0 && (
+        <section className="card stack">
+          <h2 className="h2">감독 메모</h2>
+          <p className="p muted">이번 달 적중 {monthRate} · 통산 {rateText(s.memos)}</p>
+          {hits.map((v) => <p key={`${v.playerId}${v.tag}`} className="report-line"><b>적중</b> {hitText(v, MEMO_LABEL[v.tag], player(v.playerId)?.name ?? '')}</p>)}
+          {misses.map((l) => <p key={l} className="report-line">{l}</p>)}
+        </section>
+      )}
+
+      {found.length + scenes.length > 0 && (
+        <section className="card stack">
+          <h2 className="h2">{SYSTEMS.observation ? '발견과 단서' : '이번 달 장면'}</h2>
+          {found.map((h, i) => <p key={`d${i}`} className="report-line">{h}</p>)}
+          {scenes.map((cl, i) => (player(cl.playerId)
+            ? <button key={`c${i}`} type="button" className="scene scene--open" onClick={() => nav.push({ kind: 'player', id: cl.playerId })}>{cl.text} ›</button>
+            : <p key={`c${i}`} className="scene">{cl.text}</p>))}
+        </section>
+      )}
+
       {growers.length > 0 && (
         <section className="card stack">
           <h2 className="h2">{SYSTEMS.training ? '훈련 성과' : '많이 큰 선수'}</h2>
@@ -176,13 +201,7 @@ export function MonthReportPage() {
         </section>
       )}
 
-      {found.length + scenes.length > 0 && (
-        <section className="card stack">
-          <h2 className="h2">{SYSTEMS.observation ? '발견과 단서' : '이번 달 장면'}</h2>
-          {found.map((h, i) => <p key={`d${i}`} className="report-line">{h}</p>)}
-          {scenes.map((cl, i) => <p key={`c${i}`} className="scene">{cl.text}</p>)}
-        </section>
-      )}
+      {c.team && c.national && <Performance team={c.team} national={c.national} />}
 
       {reports.some((r) => r.lines.length > 0 || r.draft.length > 0) && (
         <section className="card stack">
@@ -209,9 +228,12 @@ export function MonthReportPage() {
           {next.decision && <p className="p muted">결정할 것: {next.decision}</p>}
           {s.freshmanCandidates && <p className="p muted">신입생 후보 12명 중 7명을 골라야 한다.</p>}
           {s.transferOffers && s.transferOffers.length > 0 && <p className="p muted">전학 창구가 열렸다. 이번 달이 지나면 닫힌다.</p>}
-          <button type="button" className="btn-primary" onClick={nav.back}>감독실로</button>
         </section>
       )}
+
+      <div className="sticky-bottom">
+        <button type="button" className="btn-primary" onClick={nav.back}>감독실로</button>
+      </div>
     </main>
   )
 }

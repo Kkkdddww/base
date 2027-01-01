@@ -622,6 +622,58 @@ export const AWAKEN = {
 /** 감독의 눈: opens one player's ceiling. Free uses, then ads, per device and KST day. */
 export const EYE = { freePerDay: 3, maxPerDay: 5, gaugeFull: 3 } as const
 
+/** 포지션 테스트: one position of one player a month, and one more with an ad. */
+export const TEST = {
+  free: 1,
+  ad: 1,
+  /** A better letter is 상승 only from this many points up, so a find is never a hair's breadth. 2~3 of our 20 hide one. */
+  rise: 5,
+} as const
+
+/** 감독 메모: a guess pinned on a player, judged the moment it happens. */
+export const MEMO = {
+  free: 1,
+  ad: 1,
+  /** 각성 임박, 슬럼프 조짐, 숨은 재능: this month and the next. */
+  months: 2,
+  /** 슬럼프 조짐: times his card stands below his real grade (a month opens, a game he plays). */
+  downs: 3,
+  /** 상성 킬러: his next two games. A multi-hit game, or 6 innings with 2 runs or fewer. */
+  games: 2,
+  hits: 2,
+  outs: 18,
+  runs: 2,
+  /** 구심점: showdowns in games he plays and we win. */
+  wins: 2,
+  honor: { awaken: 30, slump: 30, talent: 40, killer: 30, pivot: 30, recover: 30 },
+  eye: 1,
+  /** 회복: 간절함 he gains when the manager saw it coming. */
+  desire: 5,
+} as const
+
+/** 슬럼프 (our school): two hitless games in a row, or two games of `runs` or more allowed. */
+export const SLUMP = {
+  games: 2,
+  /** A hitless game counts from this many plate appearances. */
+  pa: 3,
+  runs: 5,
+  /** That month: the card stands one grade lower and he grows this much. */
+  growth: 0.8,
+  /** It ends after a month with this chance, by nerve, and after two months for sure. */
+  recover: { strong: 0.8, normal: 0.6, weak: 0.4 },
+  months: 2,
+} as const
+
+/** Scenes that give away more than usual, at most one of each a month (clues.ts). */
+export const SIGN = {
+  /** Someone who hides a better position is seen at home there / anyone is, by chance. */
+  spot: 0.5,
+  spotNoise: 0.08,
+  /** Someone hungry and steady enough to awaken shows it / anyone does, by chance. */
+  hunger: 0.7,
+  hungerNoise: 0.05,
+} as const
+
 /** What the 3-minute tutorial leaves in the first run: 명예점수, 눈 게이지, and 백도현 one push closer to 각성. */
 export const TUTORIAL = { honor: 50, eye: 1, desire: 10 } as const
 

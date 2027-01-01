@@ -9,7 +9,7 @@ export type DecisionType =
 /** Ad button placements (§11, plus the locked-position button on the player card §10). */
 export type AdPlacement =
   | 'potential_preview' | 'freshmen_reroll' | 'transfer_other_positions' | 'opponent_analysis' | 'season_banner' | 'locked_position'
-  | 'showdown_peek'
+  | 'showdown_peek' | 'position_test' | 'memo_slot'
 
 export interface EventProps {
   app_open: { is_returning: boolean; referrer: string }
@@ -30,7 +30,11 @@ export interface EventProps {
   season_complete: { year: number; national_rank: number }
   draft_result: { year: number; drafted: number; best_round: number | null }
   run_complete: { final_rank: number; champion: boolean }
-  share_click: { type: 'draft_card' }
+  /** 포지션 테스트 and 감독 메모. `playerId` is the game's own id, `pos` and `tag` its codes. */
+  position_test: { playerId: string; pos: string; result: string }
+  memo_set: { playerId: string; tag: string }
+  memo_hit: { playerId: string; tag: string; hit: boolean }
+  share_click: { type: 'draft_card' | 'memo_hit' | 'talent_find' }
   ad_button_click: { placement: AdPlacement }
 }
 

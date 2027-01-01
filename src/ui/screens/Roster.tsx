@@ -10,6 +10,7 @@ import { FIELD_POSITIONS, type FieldPos, type Player, type Tactics } from '../..
 import { CardBadge, Chip, PlayerRow, Sheet } from '../components/common.tsx'
 import { useDrag, type DragApi } from '../components/drag.tsx'
 import { Icon } from '../components/Icon.tsx'
+import { MEMO_LABEL, openMemo } from '../../engine/memo.ts'
 import { betterPosition, cardFor, seesAll } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
@@ -355,6 +356,7 @@ function List() {
   const [f, setF] = useState<Filter>('all')
   const better = useBetter()
   const leads = featured(s)
+  const memo = (p: Player) => openMemo(s.memos, p.id)
   const show: Record<Filter, (p: Player) => boolean> = {
     all: () => true, lead: (p) => leads.includes(p), pitch: (p) => p.position === 'P', field: (p) => p.position !== 'P', convert: better,
   }
@@ -375,6 +377,8 @@ function List() {
             {group.map((p) => (
               <PlayerRow key={p.id} p={p} onClick={() => nav.push({ kind: 'player', id: p.id })}
                 sub={<>
+                  {memo(p) && <Chip tone="warn">메모 · {MEMO_LABEL[memo(p)!.tag]}</Chip>}
+                  {p.slump !== undefined && <Chip tone="danger">슬럼프</Chip>}
                   {p.adaptation && <Chip tone="warn">적응 중</Chip>}
                   {better(p) && <Chip tone="warn">전향 후보</Chip>}
                   {!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}

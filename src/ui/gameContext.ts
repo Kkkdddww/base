@@ -1,9 +1,11 @@
 // Game store context and hooks (the provider is in game.tsx).
 
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useState } from 'react'
 import type { DecisionType } from '../analytics/index.ts'
 import type { GameState, MonthReport } from '../engine/season.ts'
 import type { Ask, Choice, Relay } from '../engine/showdown.ts'
+import type { Player } from '../engine/types.ts'
+import { moved } from './format.ts'
 import type { LoadResult, Save } from './storage.ts'
 
 /** 승부처 in the month being played: how the last decision went, then the next one to make. */
@@ -47,4 +49,16 @@ export function useRun(): GameApi & { state: GameState; save: Save } {
   const g = useGame()
   if (!g.state || !g.save) throw new Error('no run')
   return g as GameApi & { state: GameState; save: Save }
+}
+
+/** Cards that have blinked: one that reads differently this month does it once in each place, not on every visit. */
+const blinked = new Set<string>()
+export function useBlink(where: string, p: Player | undefined): string {
+  const { state: s } = useRun()
+  const [on] = useState(() => {
+    if (!p || !moved(s, p)) return false
+    const key = `${where}:${s.runSeed}:${s.monthIndex}:${p.id}`
+    return !blinked.has(key) && !!blinked.add(key)
+  })
+  return on ? 'blink-once' : ''
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { gradeLabel, openMonth, pressureOf, readyToAwaken, rollCondition, rollDesire, shownCard, updateDesire } from './card.ts'
-import { AWAKEN, CARD, DESIRE, LEADS } from './constants.ts'
+import {
+  gradeLabel, hiddenSpot, openMonth, pressureOf, readyToAwaken, rollCondition, rollDesire, shownCard, TEST_POSITIONS, testResult, updateDesire, wentCold,
+} from './card.ts'
+import { AWAKEN, CARD, DESIRE, LEADS, TEST } from './constants.ts'
 import { makePlayer } from './fixtures.ts'
 import { LEAD_IDS, leadOf, makeLeads } from './leads.ts'
 import { currentGrade, currentOverall, currentPotential, gradeIndex, overallAt, potentialGrade } from './player.ts'
@@ -176,7 +178,7 @@ describe('각성', () => {
 
   it('lifts every stat +6…+10, turns the grade, costs 30 간절함, and is never in bad condition', () => {
     const p = ready()
-    const [a] = openMonth([p], month)
+    const [a] = openMonth([p], month).awakenings
     expect(a.playerId).toBe(p.id)
     for (const s of Object.values(p.bat)) {
       expect(s.cur - 45).toBeGreaterThanOrEqual(AWAKEN.gain[0])
@@ -195,17 +197,22 @@ describe('각성', () => {
     expect(Object.values(near.bat).every((s) => s.cur === 49)).toBe(true)
     const full = ready()
     for (const s of Object.values(full.bat)) s.cap = 46
-    expect(openMonth([full], month)).toEqual([])
+    expect(openMonth([full], month).awakenings).toEqual([])
     expect(full.bat.contact.cur).toBe(45)
     expect(full.desire).toBe(90)
   })
 
-  it('one a month, the hungriest first', () => {
-    const a = ready('a')
-    const b = ready('b')
-    b.desire = 95
-    expect(openMonth([a, b], month).map((x) => x.playerId)).toEqual(['b'])
-    expect(a.awakened).toBeUndefined()
+  it('one a month, the hungriest first; those the manager expects never wait for him', () => {
+    const team = () => {
+      const a = ready('a')
+      const b = ready('b')
+      b.desire = 95
+      return [a, b]
+    }
+    const who = (expected: string[]) => openMonth(team(), { ...month, expected: new Set(expected) }).awakenings.map((x) => x.playerId)
+    expect(who([])).toEqual(['b'])
+    expect(who(['a'])).toEqual(['a'])
+    expect(who(['a', 'b'])).toEqual(['b', 'a'])
   })
 
   it('an awakened stat holds above its usual growth target', () => {
@@ -216,5 +223,71 @@ describe('각성', () => {
     p.awakened = { monthIndex: 0, from: 'C', to: 'B' }
     advanceMonth(s)
     expect(Object.values(p.pitch).every((v) => v.cur === v.cap)).toBe(true)
+  })
+})
+
+describe('슬럼프', () => {
+  const line = (o: Partial<ReturnType<typeof emptyLine>>) => ({ ...emptyLine(), ...o })
+  const cold = (...ids: string[]) => ({ games: 2, won: 1, appeared: new Set(ids), cold: new Set(ids) })
+  const at = { runSeed: 3, monthIndex: 2, month: 5, playedYear: 1 } as const
+
+  it('comes from two hitless games in a row, or two beatings on the mound', () => {
+    const out = line({ pa: 4 })
+    const hit = line({ pa: 4, h: 1 })
+    expect(wentCold([out, out])).toBe(true)
+    expect(wentCold([out, hit, out])).toBe(false)
+    expect(wentCold([hit, out, out])).toBe(true)
+    expect(wentCold([out, line({ pa: 1 }), out])).toBe(true) // one at-bat off the bench says nothing
+    expect(wentCold([line({ outs: 15, r: 5 }), line({ outs: 18, r: 1 }), line({ outs: 12, r: 6 })])).toBe(true)
+    expect(wentCold([line({ outs: 15, r: 5 }), line({ outs: 18, r: 4 })])).toBe(false)
+  })
+
+  it('takes one player a month, never one with strong nerves, and the card stands one grade lower', () => {
+    const team = ['a', 'b', 'c'].map((id, i) => ({ ...makePlayer({ all: 55, mental: [80, 50, 45][i] }), id }))
+    expect(openMonth(team, { ...at, played: cold('a', 'b', 'c') }).slump).toBe('c')
+    expect(team.map((p) => p.slump)).toEqual([undefined, undefined, 2])
+    for (const condition of [0.9, 1, 1.1]) {
+      expect(shownCard({ ...team[2], condition }, MARCH)).toMatchObject({ grade: 'D', reason: '슬럼프' })
+    }
+    expect(openMonth([team[0]], { ...at, played: cold('a') }).slump).toBeNull()
+  })
+
+  it('is over within two months; 임서율 stays in it while he bats 4th and comes out when he is moved', () => {
+    for (let run = 0; run < 20; run++) {
+      const p = { ...makePlayer({ all: 55, mental: 30 }), slump: 2 }
+      openMonth([p], { ...at, runSeed: run, monthIndex: 4, played: cold() })
+      expect(p.slump).toBeUndefined()
+      const im = { ...makeLeads().find((x) => x.name === '임서율')!, slump: 2 }
+      expect(openMonth([im], { ...at, runSeed: run, monthIndex: 3, played: cold(), cleanupId: im.id }).recovered).toEqual([])
+      expect(openMonth([im], { ...at, runSeed: run, monthIndex: 3, played: cold() }).recovered).toEqual([im.id])
+    }
+  })
+})
+
+describe('포지션 테스트', () => {
+  it('상승 is a better letter and a real gap; 하락 a worse letter', () => {
+    const p = makePlayer({ all: 50, aptitude: { SS: 0.8, C: 1.15, '2B': 1, LF: 1, '1B': 0.5 } })
+    const gap = (pos: 'C' | '2B' | 'LF') => overallAt(p, pos) - currentOverall(p)
+    expect(gap('C')).toBeGreaterThan(TEST.rise)
+    expect(testResult(p, 'C')).toBe('rise')
+    const near = makePlayer({ all: 50, aptitude: { SS: 0.99, C: 1.01 } })
+    expect(overallAt(near, 'C')).toBeGreaterThan(50)
+    expect(testResult(near, 'C')).toBe('same') // D → C, but by a hair
+    expect(testResult(makePlayer({ all: 50, aptitude: { C: 0.6 } }), 'C')).toBe('fall')
+  })
+
+  it('2~3 of our 20 hide a better position, 송태오 among them', () => {
+    let hidden = 0
+    const runs = 30
+    for (let i = 1; i <= runs; i++) {
+      const s = newGame(20270101 + i, i * 31)
+      chooseFreshmen(s, pickByPotential(s.freshmanCandidates!))
+      const spots = userSchool(s).players.filter((p) => hiddenSpot(p))
+      expect(spots.some((p) => p.name === '송태오' && hiddenSpot(p) === 'C')).toBe(true)
+      for (const p of spots) expect(TEST_POSITIONS).toContain(hiddenSpot(p))
+      hidden += spots.length
+    }
+    expect(hidden / runs).toBeGreaterThan(2)
+    expect(hidden / runs).toBeLessThan(3.5)
   })
 })

@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Awakening } from './engine/card.ts'
 import { POSITION_LABEL } from './engine/constants.ts'
+import type { Verdict } from './engine/memo.ts'
 import { playOf } from './engine/playtime.ts'
-import { Moment } from './ui/components/common.tsx'
+import type { MonthReport } from './engine/season.ts'
+import { HitMoment, Moment } from './ui/components/common.tsx'
 import { Icon, type IconName } from './ui/components/Icon.tsx'
 import { GameProvider } from './ui/game.tsx'
 import { useGame } from './ui/gameContext.ts'
@@ -61,12 +63,12 @@ function RunScreens() {
   }), [tab])
 
   // 월간 결산 opens by itself after months with games or a draft; quiet months stay a card in 감독실.
-  // 각성 belongs to the month that starts now: it turns over once the report is closed.
+  // 각성 and 직감 적중 belong to the month that starts now: they turn over once the report is closed.
   const [seen, setSeen] = useState(g.lastReports)
-  const [awake, setAwake] = useState<Awakening[]>([])
+  const [cards, setCards] = useState<Turning[]>([])
   if (seen !== g.lastReports) {
     setSeen(g.lastReports)
-    setAwake(g.lastReports.flatMap((r) => r.awakenings ?? []))
+    setCards(g.lastReports.flatMap(turningCards))
     if (g.lastReports.some((r) => r.games.length > 0 || r.draft.length > 0 || (r.goalsMet?.length ?? 0) > 0)) setStack([{ kind: 'report' }])
   }
 
@@ -98,19 +100,36 @@ function RunScreens() {
           </nav>
         </>
       )}
-      {!page && !g.scene && awake.length > 0 && <Awaken a={awake[0]} onClose={() => setAwake((xs) => xs.slice(1))} />}
+      {!page && !g.scene && cards.length > 0 && (
+        <Turn key={`${cards[0].playerId}${cards[0].v?.tag ?? ''}`} card={cards[0]} onClose={() => setCards((xs) => xs.slice(1))} />
+      )}
     </NavCtx.Provider>
   )
 }
 
-/** 각성: the card turns to gold. Why, in one line, without naming a hidden number. */
-function Awaken({ a, onClose }: { a: Awakening; onClose: () => void }) {
+/** A card that turns over: an awakening, a right guess, or both at once. */
+interface Turning { playerId: string; a?: Awakening; v?: Verdict }
+
+function turningCards(r: MonthReport): Turning[] {
+  const hits = (r.memos ?? []).filter((v) => v.hit)
+  const woke = r.awakenings ?? []
+  const both = (a: Awakening) => hits.find((v) => v.tag === 'awaken' && v.playerId === a.playerId)
+  return [
+    ...woke.map((a) => ({ playerId: a.playerId, a, v: both(a) })),
+    ...hits.filter((v) => !woke.some((a) => both(a) === v)).map((v) => ({ playerId: v.playerId, v })),
+  ]
+}
+
+function Turn({ card: { playerId, a, v }, onClose }: { card: Turning; onClose: () => void }) {
   const { state } = useGame()
-  const p = state && findPlayer(state, a.playerId)
+  const p = state && findPlayer(state, playerId)
   if (!p) return null
+  if (v) return <HitMoment v={a ? { ...v, from: a.from } : v} p={p} onClose={onClose} />
+  if (!a) return null
+  // 각성 alone: why, in one line, without naming a hidden number.
   const label = POSITION_LABEL[p.position]
   return (
-    <Moment key={a.playerId} p={p} front={{ label, grade: a.from }} back={{ label: `각성 · ${label}`, grade: a.to }} gold
+    <Moment p={p} front={{ label, grade: a.from }} back={{ label: `각성 · ${label}`, grade: a.to }} gold
       headline="각성 — 카드가 금색으로 바뀌었다." action="계속" onClose={onClose}>
       <p className="p muted">{a.from} → {a.to} · {playOf(p) < 0.5 ? '기다린 시간이 카드를 바꿨다.' : '버틴 시간이 카드를 바꿨다.'}</p>
     </Moment>

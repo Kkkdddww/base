@@ -96,6 +96,10 @@ export interface Player {
   desire?: number
   /** His last 각성: when, and the card before → after. */
   awakened?: { monthIndex: number; from: string; to: string }
+  /** 슬럼프 since this month (card.ts). Missing = none. */
+  slump?: number
+  /** The grade on his card last month: a card that reads differently now blinks. */
+  lastGrade?: Grade
   career: Career
 }
 

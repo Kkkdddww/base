@@ -1,5 +1,6 @@
 // Schools, rosters and auto lineups (CLAUDE.md §4.7, §7.3).
 
+import { hiddenSpot } from './card.ts'
 import {
   CANDIDATE_CURRENT, CANDIDATE_POTENTIAL, REPUTATION, FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
   STARTING_ROSTER, SUPPORT, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type PotentialDistribution, type Tier,
@@ -132,21 +133,21 @@ function member(rng: Rng, year: 2 | 3, role: FieldPos | 'P', good: { n: number }
 }
 
 /** Conversion tutorial (§4.7): reroll one 2nd-year fielder until another position is 2 grades better. */
-function misplaceOne(rng: Rng, out: Player[]): void {
+function misplaceOne(rng: Rng, out: Player[], fits: (p: Player) => boolean = () => true): void {
   const idx = out.findIndex((p) => p.schoolYear === 2 && p.position !== 'P')
   for (let tries = 0; tries < 200; tries++) {
     const p = out[idx]
     const cand = generatePlayer(rng, {
       schoolYear: 2, role: p.position as FieldPos, potential: currentPotential(p), current: currentOverall(p), misplaced: true,
     })
-    if (gradeIndex(potentialGrade(currentPotential(cand))) - gradeIndex(potentialGrade(bestOtherPotential(cand).value)) >= 2) {
+    if (gradeIndex(potentialGrade(currentPotential(cand))) - gradeIndex(potentialGrade(bestOtherPotential(cand).value)) >= 2 && fits(cand)) {
       out[idx] = cand
       break
     }
   }
 }
 
-/** The 8 members beside the leads (v2.3, SUPPORT). One 2nd-year infielder hides a better position. */
+/** The 8 members beside the leads (v2.3, SUPPORT). One 2nd-year infielder hides a better position, today. */
 export function supportMembers(rng: Rng): Player[] {
   const good = { n: 0 }
   const [a, b, c] = shuffle(rng, ['2B', '3B', 'SS'] as const)
@@ -155,7 +156,7 @@ export function supportMembers(rng: Rng): Player[] {
     member(rng, 3, 'CF', good, SUPPORT.centerField, SUPPORT.centerFieldCapMin),
     member(rng, 2, 'P', good), member(rng, 2, c, good), member(rng, 2, 'LF', good), member(rng, 2, 'RF', good),
   ]
-  misplaceOne(rng, out)
+  misplaceOne(rng, out, (p) => hiddenSpot(p) !== null)
   return out
 }
 

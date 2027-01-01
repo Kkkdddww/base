@@ -1,10 +1,11 @@
 // Everyday scenes that hint at hidden effort/mental (CLAUDE.md §9).
 // Temporary lines until §12-3 is decided. Never name the trait: show behavior only.
 
-import { TRANSFER } from './constants.ts'
+import { hiddenSpot } from './card.ts'
+import { AWAKEN, POSITION_GROUP, SIGN, TRANSFER } from './constants.ts'
 import { mentalTier } from './player.ts'
-import { chance, pick, type Rng } from './rng.ts'
-import type { Month, Player } from './types.ts'
+import { chance, createRng, hashString, pick, type Rng } from './rng.ts'
+import type { Month, Player, Position } from './types.ts'
 
 export type SceneKind = 'effortHigh' | 'effortLow' | 'mentalStrong' | 'mentalWeak'
 
@@ -44,6 +45,8 @@ export interface Clue {
   month: Month
   playerId: string
   text: string
+  /** More than an everyday scene: he looked at home in another place, or can't wait to play. */
+  sign?: 'spot' | 'hunger'
 }
 
 /** A scene tells the truth this often; otherwise it's noise (§9 "단서 하나는 우연일 수 있다"). */
@@ -77,6 +80,58 @@ export function monthlyScenes(rng: Rng, players: Player[], runYear: number, mont
       : mental ? pick(rng, ['mentalStrong', 'mentalWeak'] as const) : pick(rng, ['effortHigh', 'effortLow'] as const)
     out.push({ runYear, month, playerId: p.id, text: `${p.name}: ${pick(rng, SCENES[kind])}` })
   }
+  return out
+}
+
+// ── Signs (v2.3): a better position, and 간절함 ──────────────
+
+type SpotGroup = 'P' | 'C' | '1B' | 'IF' | 'OF'
+const SPOT_GROUPS: readonly SpotGroup[] = ['P', 'C', '1B', 'IF', 'OF']
+const spotGroup = (pos: Position): SpotGroup => (pos === 'P' ? 'P' : pos === 'DH' ? '1B' : POSITION_GROUP[pos] as SpotGroup)
+
+/** Seen in passing in a place that suits him. The place is never named. */
+export const SPOT_SCENES: Record<SpotGroup, readonly string[]> = {
+  P: ['캐치볼을 하는데 공 끝이 살아서 들어왔다', '장난삼아 마운드에 섰는데 미트가 뒤로 밀렸다'],
+  C: ['불펜에서 투수 공을 대신 받아 주는데, 미트 소리가 남달랐다. 2루 송구도 곧게 뻗었다', '앉은 채로 2루까지 한 번에 던졌다'],
+  '1B': ['1루에서 송구를 대신 받아 주는데, 빠지는 공이 없었다', '낮게 튀는 송구를 다리 벌려 전부 건져 냈다'],
+  IF: ['내야 펑고를 대신 받아 주는데, 첫발이 빠르고 송구가 정확했다', '내야 훈련에 끼더니 공이 글러브에서 한 번도 튀지 않았다'],
+  OF: ['외야 뜬공을 끝까지 쫓아가 잡더니, 홈까지 한 번에 던졌다', '머리 위로 넘어가는 공을 돌아보지도 않고 잡았다'],
+}
+
+/** 간절함 from outside, in someone steady enough to use it: one chance away from 각성. */
+export const HUNGER_SCENES: readonly string[] = [
+  '다음 경기가 언제냐고 또 물었다',
+  '출전 명단 앞에 한참을 서 있었다',
+  '벤치에서도 글러브를 벗지 않았다',
+  '경기가 끝나고도 유니폼을 갈아입지 않았다',
+  '감독 앞을 지날 때마다 몸을 풀고 있었다',
+]
+
+/** The sign that a player belongs somewhere else, or null when he does not. */
+export function spotSign(p: Player, runYear: number, month: Month, rng: Rng): Clue | null {
+  const to = hiddenSpot(p)
+  return to && { runYear, month, playerId: p.id, text: `${p.name}: ${pick(rng, SPOT_SCENES[spotGroup(to)])}`, sign: 'spot' }
+}
+
+/**
+ * This month's signs, from a roll of their own (the main RNG never sees them). Mostly true, sometimes
+ * nothing but a good day. `found` = the manager knows his better position already.
+ */
+export function monthlySigns(team: readonly Player[], c: { runSeed: number; monthIndex: number; runYear: number; month: Month }, found: (p: Player) => boolean): Clue[] {
+  const rng = createRng(hashString(`sign:${c.runSeed}:${c.monthIndex}`))
+  const out: Clue[] = []
+  if (team.length === 0) return out
+  const hidden = team.filter((p) => !found(p) && hiddenSpot(p))
+  if (hidden.length > 0 && chance(rng, SIGN.spot)) out.push(spotSign(pick(rng, hidden), c.runYear, c.month, rng)!)
+  else if (chance(rng, SIGN.spotNoise)) {
+    const p = pick(rng, team)
+    const group = pick(rng, SPOT_GROUPS.filter((g) => g !== spotGroup(p.position)))
+    out.push({ runYear: c.runYear, month: c.month, playerId: p.id, text: `${p.name}: ${pick(rng, SPOT_SCENES[group])}`, sign: 'spot' })
+  }
+  const rest = team.filter((p) => p.id !== out[0]?.playerId)
+  const hungry = rest.filter((p) => (p.desire ?? 0) >= AWAKEN.desire && p.mental >= AWAKEN.mental)
+  const who = hungry.length > 0 && chance(rng, SIGN.hunger) ? pick(rng, hungry) : chance(rng, SIGN.hungerNoise) ? pick(rng, rest) : null
+  if (who) out.push({ runYear: c.runYear, month: c.month, playerId: who.id, text: `${who.name}: ${pick(rng, HUNGER_SCENES)}`, sign: 'hunger' })
   return out
 }
 

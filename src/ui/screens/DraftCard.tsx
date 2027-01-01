@@ -10,7 +10,7 @@ import { Icon } from '../components/Icon.tsx'
 import { dateLabel } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
-import { drawDraftCard, shareOrDownload } from '../shareImage.ts'
+import { drawCard, shareOrDownload } from '../shareImage.ts'
 
 const STORY_LABEL = ['입학', '성장', '대회', '진로']
 
@@ -35,7 +35,7 @@ export function DraftCard({ playerId }: { playerId: string }) {
     track('share_click', { type: 'draft_card' })
     setBusy(true)
     try {
-      const blob = await drawDraftCard({ dateLabel: date, name: d.name, school, headline, entry: d.entryGrade, final: d.finalGrade, story })
+      const blob = await drawCard({ top: `${date} · ${school}`, name: d.name, headline, boxes: [['입학', d.entryGrade], ['졸업', d.finalGrade]], story })
       await shareOrDownload(blob, `draft-${d.name}.png`)
     } finally {
       setBusy(false)

@@ -5,21 +5,23 @@ import { track } from '../../analytics/index.ts'
 import { monthOfSchoolYear } from '../../engine/calendar.ts'
 import { POSITION_LABEL, SCHOOL_COLOR_LABEL, SYSTEMS, TRANSFER } from '../../engine/constants.ts'
 import { FACILITIES, FACILITY_IDS, nextCost } from '../../engine/facility.ts'
+import { MEMO_LABEL, openMemo } from '../../engine/memo.ts'
 import { wantsTalk } from '../../engine/morale.ts'
 import { currentGrade } from '../../engine/player.ts'
 import {
   buildFacility, currentMonth, isEligible, lineupFor, MONTH_INFO, playsThisMonth, userSchool, type GameState, type MonthReport,
 } from '../../engine/season.ts'
 import { teamStrength } from '../../engine/strength.ts'
+import type { Player } from '../../engine/types.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
 import { Avatar, Chip, EyeGauge, PlayerRow, Sheet } from '../components/common.tsx'
 import { talentView } from '../../engine/discovery.ts'
 import { betterPosition, cardFor, seesAll, traitOf } from '../format.ts'
 import { featured } from '../players.ts'
-import { useRun } from '../gameContext.ts'
+import { useBlink, useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
 import { useNav } from '../nav.tsx'
-import { combine, reportTitle } from '../report.ts'
+import { combine, missLines, reportTitle } from '../report.ts'
 import { moraleOf } from '../../engine/personality.ts'
 import { Icon } from '../components/Icon.tsx'
 import { seasonGoals } from '../../engine/seasonGoal.ts'
@@ -63,6 +65,9 @@ export function Office() {
   const watch = user.players.flatMap((p) => {
     const notes: { tone: 'warn' | 'primary' | 'plain' | 'danger'; text: string }[] = []
     if (badged.has(p.id)) notes.push({ tone: 'danger', text: '불만 · 면담 원함' })
+    if (p.slump !== undefined) notes.push({ tone: 'danger', text: '슬럼프' })
+    const memo = openMemo(s.memos, p.id)
+    if (memo) notes.push({ tone: 'warn', text: `메모 · ${MEMO_LABEL[memo.tag]}` })
     if (p.adaptation) notes.push({ tone: 'warn', text: `${p.adaptation.to === 'P' ? '투수' : '새 포지션'} 적응 ${p.adaptation.elapsed}/${p.adaptation.months}개월` })
     if (p.transfer && !isEligible(s, p)) notes.push({ tone: 'plain', text: `전학 출전 정지 ${p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월` })
     if (SYSTEMS.observation) {
@@ -130,17 +135,7 @@ export function Office() {
             ))}
           </div>
         )}
-        {pendingFreshmen ? (
-          <>
-            <p className="callout p">신입생 후보 12명이 기다린다. 7명을 골라야 시즌이 시작된다.</p>
-            <button type="button" className="btn-primary" onClick={() => nav.push({ kind: 'freshmen' })}>신입생 고르기</button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn-primary" onClick={() => g.advance(false, s.monthIndex)}>이번 달 진행</button>
-            <button type="button" className="btn-text" onClick={() => g.advance(true, s.monthIndex)}>다음 대회까지 넘기기</button>
-          </>
-        )}
+        {pendingFreshmen && <p className="callout p">신입생 후보 12명이 기다린다. 7명을 골라야 시즌이 시작된다.</p>}
         {info.tournament && inIt && (
           <button type="button" className="btn-small" onClick={() => { track('ad_button_click', { placement: 'opponent_analysis' }); setAnalysis(true) }}>
             {TOURNAMENT_NAME[info.tournament]} 상대 전력 분석 · 광고
@@ -164,6 +159,18 @@ export function Office() {
       {open.rival && <RivalCard />}
       {open.facility && <FacilityCard open={facilityOpen} setOpen={setFacilityOpen} />}
 
+      {/* The month's one decision stays in reach, however long the page above it gets. */}
+      <div className="dock">
+        {pendingFreshmen ? (
+          <button type="button" className="btn-primary" onClick={() => nav.push({ kind: 'freshmen' })}>신입생 고르기</button>
+        ) : (
+          <div className="foot-pair">
+            <button type="button" className="btn-secondary" onClick={() => g.advance(true, s.monthIndex)}>다음 대회까지</button>
+            <button type="button" className="btn-primary" onClick={() => g.advance(false, s.monthIndex)}>이번 달 진행</button>
+          </div>
+        )}
+      </div>
+
       {analysis && <OpponentSheet onClose={() => setAnalysis(false)} />}
     </main>
   )
@@ -179,19 +186,23 @@ function Leads() {
     <section className="card" aria-label="우리 팀의 주연" style={{ padding: 'var(--space-4) var(--space-2)' }}>
       <h2 className="h2" style={{ padding: '0 var(--space-3) var(--space-1)' }}>우리 팀의 주연</h2>
       <div className="leads">
-        {players.map((p) => {
-          const c = cardFor(s, p)
-          return (
-            <button key={p.id} type="button" className="lead" onClick={() => nav.push({ kind: 'player', id: p.id })}>
-              <Avatar p={p} size={48} />
-              <b>{p.name}</b>
-              <span>{POSITION_LABEL[p.position]} <b>{c.label}</b>{c.reason && <span aria-label={c.reason}>{c.reason.endsWith('↑') ? '↑' : '↓'}</span>}</span>
-              <span>{p.awakened ? '각성' : traitOf(p)}</span>
-            </button>
-          )
-        })}
+        {players.map((p) => <Lead key={`${s.monthIndex}:${p.id}`} p={p} onClick={() => nav.push({ kind: 'player', id: p.id })} />)}
       </div>
     </section>
+  )
+}
+
+function Lead({ p, onClick }: { p: Player; onClick: () => void }) {
+  const { state: s } = useRun()
+  const blink = useBlink('lead', p)
+  const c = cardFor(s, p)
+  return (
+    <button type="button" className={`lead ${blink}`} onClick={onClick}>
+      <Avatar p={p} size={48} />
+      <b>{p.name}</b>
+      <span>{POSITION_LABEL[p.position]} <b>{c.label}</b>{c.reason && <span aria-label={c.reason}>{c.reason.endsWith('↑') ? '↑' : '↓'}</span>}</span>
+      <span>{p.awakened ? '각성' : traitOf(p)}</span>
+    </button>
   )
 }
 
@@ -202,7 +213,7 @@ function Reports({ reports }: { reports: MonthReport[] }) {
   const games = reports.flatMap((r) => r.games)
   const wins = games.filter((x) => x.won).length
   const c = combine(reports)
-  const lines = reports.flatMap((r) => [...r.lines, ...(SYSTEMS.observation ? r.discoveries : [])])
+  const lines = [...missLines(state, reports), ...reports.flatMap((r) => [...r.lines, ...(SYSTEMS.observation ? r.discoveries : [])])]
   return (
     <section className="card stack">
       <div className="spread">

@@ -1,9 +1,10 @@
 // Small display helpers. Hidden values (mental, effort, aptitude, r) never pass through here.
 
 import type { ShownCard } from '../engine/card.ts'
+import { hitRate, type Memo, type MemoTag, type Verdict } from '../engine/memo.ts'
 import { POSITION_GROUP, SYSTEMS } from '../engine/constants.ts'
 import { currentGrade, currentOverall, currentPotential, gradeIndex, overallAt, potentialGrade, potentialsByPosition } from '../engine/player.ts'
-import { cardOf, cleanupId, type GameState } from '../engine/season.ts'
+import { cardAt, cardOf, cleanupId, spotKnown, type GameState } from '../engine/season.ts'
 import type { FieldPos, Grade, Player, Position } from '../engine/types.ts'
 import { isOwn } from './players.ts'
 
@@ -45,8 +46,28 @@ export function positionGrade(s: GameState, save: { unlocked: string[] }, p: Pla
     return pos === p.position || openPositions(p).has(pos) || seesAll(s, save, p.id) ? potentialGrade(potentialsByPosition(p)[pos]) : null
   }
   if (pos === p.position) return cardFor(s, p).label
-  return save.unlocked.includes(p.id) ? currentGrade(overallAt(p, pos)) : null
+  const own = isOwn(s, p.id)
+  if (!save.unlocked.includes(p.id) && !(own && spotKnown(s, p, pos))) return null
+  return own ? cardAt(s, p, pos).label : currentGrade(overallAt(p, pos))
 }
+
+/** His card reads another grade than it did last month. */
+export const moved = (s: GameState, p: Player) => p.lastGrade !== undefined && isOwn(s, p.id) && cardFor(s, p).grade !== p.lastGrade
+
+/** "3/4 (75%)" */
+export function rateText(memos: readonly Memo[], monthIndex?: number): string {
+  const { hit, of } = hitRate(memos, monthIndex)
+  return `${hit}/${of} (${of ? Math.round((100 * hit) / of) : 0}%)`
+}
+
+/** What came true, in the words of the shared card. */
+export const HIT_LINE: Record<MemoTag, string> = {
+  awaken: '그가 터졌다', slump: '그가 흔들렸다', talent: '다른 자리가 그의 자리였다',
+  killer: '그가 해냈다', pivot: '그가 팀을 이끌었다', recover: '그가 돌아왔다',
+}
+
+/** "[각성 임박] → 백도현, 투수 B−로 각성" */
+export const hitText = (v: Verdict, label: string, name: string) => `[${label}] → ${name}, ${v.text}`
 
 /**
  * The best position the manager can see whose potential grade beats the current one, if any.

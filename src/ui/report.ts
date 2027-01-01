@@ -1,8 +1,10 @@
 // 월간 결산 helpers shared by the report page and the 감독실 card.
 
-import type { MonthReport, MonthSummary } from '../engine/season.ts'
+import { MEMO_LABEL } from '../engine/memo.ts'
+import type { GameState, MonthReport, MonthSummary } from '../engine/season.ts'
 import { addLine, emptyLine, emptyTotals, type StatLine, type TeamTotals } from '../engine/stats.ts'
 import type { Stat } from '../engine/types.ts'
+import { findPlayer } from './players.ts'
 
 /** Several months (a skip) read as one report. */
 export function combine(reports: MonthReport[]) {
@@ -35,6 +37,10 @@ export function combine(reports: MonthReport[]) {
     growth: [...growth.values()].sort((a, b) => b.gain - a.gain).slice(0, 6),
   }
 }
+
+/** Guesses that missed: one quiet line each, with what was short. */
+export const missLines = (s: GameState, reports: MonthReport[]) => reports.flatMap((r) => r.memos ?? []).filter((v) => !v.hit)
+  .map((v) => `[${MEMO_LABEL[v.tag]}] ${findPlayer(s, v.playerId)?.name ?? ''} — 이번엔 빗나갔습니다. 이유: ${v.text}.`)
 
 export const reportTitle = (reports: MonthReport[]) => {
   const a = reports[0]
