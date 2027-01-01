@@ -5,9 +5,10 @@ import { addGame, type TeamTotals } from './stats.ts'
 import { EXPOSURE, FATIGUE, RANK_POINTS } from './constants.ts'
 import { highlightCandidates, pickHighlights, simulateGame, type GameEvent, type GameResult, type Highlight } from './game.ts'
 import type { Rng } from './rng.ts'
+import { playShowdowns, type Dugout, type ShowdownNote } from './showdown.ts'
 import { fatigueGain } from './talent.ts'
 import type { Region, School } from './school.ts'
-import type { Lineup, Player } from './types.ts'
+import type { Lineup, Month, Player } from './types.ts'
 
 export type TournamentId = 'league' | 'qualifier' | 'national' | 'fall'
 export const TOURNAMENT_NAME: Record<TournamentId, string> = {
@@ -23,6 +24,8 @@ export interface Entry {
   saveAce?: boolean
   /** Share of fatigue carried to the next knockout game (재활 시설). Default FATIGUE.carry. */
   fatigueCarry?: number
+  /** Our school only: who can come off the bench (승부처 대타). */
+  bench?: readonly Player[]
 }
 
 export interface UserGame {
@@ -32,6 +35,8 @@ export interface UserGame {
   home: boolean
   result: GameResult
   won: boolean
+  /** 승부처 of this game, in order. */
+  showdowns?: ShowdownNote[]
 }
 
 /** Mutable per-run bookkeeping the tournaments write into. */
@@ -46,6 +51,8 @@ export interface TournamentBook {
   league?: TeamTotals
   /** Official games per school this month (playing time, PLAYING_TIME). */
   games?: Record<string, number>
+  /** Who decides our showdowns. Missing = nobody: every game is the plain simulation. */
+  showdowns?: { dugout: Dugout; seed: string; month: Month }
 }
 
 // ── Single game with bookkeeping ────────────────────────────
@@ -63,7 +70,7 @@ function isHighlightEvent(e: GameEvent, playerId: string): boolean {
 }
 
 export function playMatch(
-  rng: Rng, book: TournamentBook, t: TournamentId, round: string, home: Entry, away: Entry, early = false,
+  rng: Rng, book: TournamentBook, t: TournamentId, round: string, home: Entry, away: Entry, early = false, record?: string,
 ): { winner: Entry; loser: Entry; result: GameResult } {
   const tired = t !== 'league'
   // Saving the ace: the next-best pitcher starts the early knockout rounds, the ace waits in the pen.
@@ -78,7 +85,16 @@ export function playMatch(
     const f = tired ? e.fatigue?.[l.ace.id] ?? 0 : 0
     return f > 0 ? { ...l, aceFatigue: f } : l
   }
-  const result = simulateGame(rng, withFatigue(home), withFatigue(away), { official: true })
+  const user = home.school.isUser ? home : away.school.isUser ? away : null
+  const opp = user === home ? away : home
+  const { result, notes } = user && book.showdowns
+    ? playShowdowns(rng, withFatigue(home), withFatigue(away), {
+        us: user === home ? 'home' : 'away', title: round, opponent: opp.school.name, record, month: book.showdowns.month,
+        big: tired && !early, bench: user.bench ?? [], seed: `${book.showdowns.seed}:${book.userGames.length}`,
+      }, book.showdowns.dugout)
+    : { result: simulateGame(rng, withFatigue(home), withFatigue(away), { official: true }), notes: [] }
+  // A pinch hitter off the bench played too.
+  const batters = (e: Entry) => [...e.lineup.batters, ...(e.bench ?? []).filter((p) => result.batting[p.id])]
   if (tired) {
     // Back-to-back knockout games: fatigue carries over; 고무팔 takes less of it.
     for (const e of [home, away]) {
@@ -94,15 +110,15 @@ export function playMatch(
 
   // Official batting lines and highlight counts for every player in the game.
   for (const entry of [home, away]) {
-    countAppearances(book, entry.school.id, entry.lineup, result)
-    for (const p of entry.lineup.batters) {
+    countAppearances(book, entry.school.id, { ...entry.lineup, batters: batters(entry) }, result)
+    for (const p of batters(entry)) {
       const line = result.batting[p.id]
       if (line) {
         p.career.officialAb += line.ab
         p.career.officialH += line.h
       }
     }
-    for (const p of [...entry.lineup.batters, entry.lineup.ace, ...entry.lineup.bullpen]) {
+    for (const p of [...batters(entry), entry.lineup.ace, ...entry.lineup.bullpen]) {
       if (!inExposureWindow(p, t)) continue
       const starred = result.winningHit === p.id || result.events.some((e) => isHighlightEvent(e, p.id))
       if (starred) p.career.highlights++
@@ -113,13 +129,13 @@ export function playMatch(
     addGame(book.league, result, 'home')
     addGame(book.league, result, 'away')
   }
-  const user = home.school.isUser ? home : away.school.isUser ? away : null
   if (user) {
     const side = user === home ? 'home' : 'away'
     const players = new Map<string, Player>()
-    for (const p of [...user.lineup.batters, user.lineup.ace, ...user.lineup.bullpen]) players.set(p.id, p)
-    const opp = user === home ? away : home
-    book.userGames.push({ tournament: t, round, opponent: opp.school.name, home: user === home, result, won: winner === user })
+    for (const p of [...batters(user), user.lineup.ace, ...user.lineup.bullpen]) players.set(p.id, p)
+    book.userGames.push({
+      tournament: t, round, opponent: opp.school.name, home: user === home, result, won: winner === user, ...(notes.length ? { showdowns: notes } : {}),
+    })
     book.userHighlights.push(...highlightCandidates(result, side, players, round))
   }
   return { winner, loser, result }
@@ -207,7 +223,10 @@ export function playLeagueRounds(rng: Rng, book: TournamentBook, groups: LeagueG
       for (const [i, j] of roundRobinPairs(8, LEAGUE_ROUND_ORDER[g.roundsPlayed])) {
         const home = entries.get(g.schoolIds[(g.roundsPlayed % 2) ? i : j])!
         const away = entries.get(g.schoolIds[(g.roundsPlayed % 2) ? j : i])!
-        const { winner, loser, result } = playMatch(rng, book, 'league', `주말리그 ${g.roundsPlayed + 1}차전`, home, away)
+        const us = home.school.isUser ? home : away
+        const { winner, loser, result } = playMatch(
+          rng, book, 'league', `주말리그 ${g.roundsPlayed + 1}차전`, home, away, false, `${g.wins[us.school.id]}승 ${g.losses[us.school.id]}패`,
+        )
         g.wins[winner.school.id]++
         g.losses[loser.school.id]++
         const margin = Math.abs(result.score.home - result.score.away)

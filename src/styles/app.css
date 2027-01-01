@@ -96,7 +96,8 @@
 .kpi__value { font-size: 24px; font-weight: 800; }
 .report-line { margin: 0; }
 .report-line + .report-line { margin-top: 4px; }
-.game { display: flex; justify-content: space-between; gap: var(--space-2); font-size: 14px; }
+.game { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-2); font-size: 14px; }
+.game__call { width: 100%; color: var(--color-text-sub); font-size: var(--fs-caption); }
 .game__result { font-weight: 700; }
 .game__result--win { color: var(--color-primary-strong); }
 .scene { margin: 0; padding-left: var(--space-3); border-left: 3px solid var(--color-line); color: var(--color-text-sub); }
@@ -267,6 +268,9 @@
 .board__team:first-child { text-align: right; }
 .board__num { font-size: 52px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .board__num span { display: inline-block; min-width: 0.62em; text-align: center; animation: pop 0.3s ease-out; }
+/* 끝내기 */
+.board--lit { box-shadow: 0 0 0 3px var(--color-gold); animation: lit 0.6s ease-out; }
+@keyframes lit { 30% { box-shadow: 0 0 0 10px var(--color-gold); } }
 @keyframes pop { from { transform: scale(1.35); } }
 .board__bases { display: flex; align-items: center; justify-content: center; gap: var(--space-3); font-weight: 700; }
 .board__bases rect { fill: none; stroke: var(--color-board-sub); stroke-width: 1.6; }
@@ -276,14 +280,18 @@
 .duel + .duel { border-top: 1px solid var(--color-line); }
 .duel__role { color: var(--color-text-sub); font-size: var(--fs-caption); font-weight: 600; }
 .tactics { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.tactics--2 { grid-template-columns: 1fr 1fr; }
+.foot-links { display: flex; justify-content: space-between; gap: var(--space-2); }
 .tactic {
   display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 76px; padding: var(--space-2) 4px; border: 0; border-radius: 16px;
   background: var(--color-card); font-weight: 700; cursor: pointer;
 }
 .tactic:active, .choice:active { background: var(--color-primary-bg); }
-.tactic__mark { font-size: 20px; line-height: 1.2; color: var(--color-text-sub); }
-.tactic__mark--good { color: var(--color-primary-strong); }
-.tactic__mark--bad { color: var(--color-warn); }
+.sign { display: inline-flex; vertical-align: -3px; color: var(--color-text-sub); }
+.sign--good { color: var(--color-primary-strong); }
+.sign--bad { color: var(--color-warn); }
+.legend { display: flex; justify-content: center; gap: 6px; }
+.nowrap { white-space: nowrap; }
 .relay { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; min-height: 210px; align-content: start; }
 .relay li { color: var(--color-text-sub); animation: relay 0.25s ease-out; }
 .relay .relay__now { color: var(--color-text); font-size: 18px; font-weight: 700; }
@@ -331,7 +339,7 @@
 .rewards span { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .flip__card--turned, .board__num span, .relay li, .fan__card, .fan__card.blink, .blink, .shake, .shaken__from, .shaken__to { animation: none; }
+  .flip__card--turned, .board--lit, .board__num span, .relay li, .fan__card, .fan__card.blink, .blink, .shake, .shaken__from, .shaken__to { animation: none; }
   .blink, .fan__card.blink { box-shadow: 0 0 0 4px var(--color-primary); }
   .shaken__from { opacity: 0; }
 }

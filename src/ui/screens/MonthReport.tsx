@@ -5,6 +5,7 @@ import { STAT_LABEL, SYSTEMS } from '../../engine/constants.ts'
 import { currentGrade } from '../../engine/player.ts'
 import { TRAINING_NAME } from '../../engine/mastery.ts'
 import { currentMonth, MONTH_INFO, userSchool, type MonthSummary } from '../../engine/season.ts'
+import { TACTIC_LABEL } from '../../engine/showdown.ts'
 import { battingRates, era, innings, rate3, type StatLine, type TeamTotals } from '../../engine/stats.ts'
 import { combine, reportTitle } from '../report.ts'
 import type { Player, Stat } from '../../engine/types.ts'
@@ -23,13 +24,13 @@ function rankLine(first: MonthSummary, last: MonthSummary): string {
 }
 
 /** Lead with how much the team grew; say nothing when it did not (3rd-years leaving, etc.). */
-function strengthLine(before?: number, after?: number): string | null {
+function strengthLine(before: number | undefined, after: number | undefined, losing: boolean): string | null {
   if (before === undefined || after === undefined || after - before < 0.5) return null
   const a = currentGrade(before)
   const b = currentGrade(after)
   return a !== b
     ? `팀 전력이 ${a}에서 ${b}가 됐다 (${before.toFixed(0)} → ${after.toFixed(0)}).`
-    : `팀 전력 ${before.toFixed(0)} → ${after.toFixed(0)}. 지는 동안에도 팀은 크고 있다.`
+    : `팀 전력 ${before.toFixed(0)} → ${after.toFixed(0)}. ${losing ? '지는 동안에도 팀은 크고 있다' : '팀이 크고 있다'}.`
 }
 
 const GOAL_NOTE: Record<string, string> = {
@@ -46,7 +47,7 @@ const playerScore = (l: StatLine) => ({
   pitch: l.outs >= 6 ? l.outs / 3 - 1.5 * l.er + 0.3 * l.pk + 2 * l.w + 2 * l.sv : -1,
 })
 
-const tag = (p: Player) => (p.transfer ? '전학 온 ' : p.conversions.length > 0 ? '전향한 ' : p.schoolYear === 1 ? '1학년 ' : '')
+const tag = (p: Player) => (p.transfer ? '전학 온 ' : p.conversions.length > 0 ? '전향한 ' : '')
 
 export function MonthReportPage() {
   const g = useRun()
@@ -72,7 +73,7 @@ export function MonthReportPage() {
   const { runYear, month } = currentMonth(s)
   const next = MONTH_INFO[month]
   const goalsMet = reports.flatMap((r) => r.goalsMet ?? [])
-  const growthLine = strengthLine(c.first?.strengthBefore, c.last?.strengthAfter)
+  const growthLine = strengthLine(c.first?.strengthBefore, c.last?.strengthAfter, wins * 2 < games.length)
   const growers = SYSTEMS.training ? c.growth : c.growth.slice(0, 3)
   const found = SYSTEMS.observation ? reports.flatMap((r) => r.discoveries) : []
   const scenes = reports.flatMap((r) => r.clues).slice(-4)
@@ -103,6 +104,9 @@ export function MonthReportPage() {
               <li key={i} className="game">
                 <span className="muted">{gm.round} · {gm.opponent}</span>
                 <span className={`game__result ${gm.won ? 'game__result--win' : ''}`}>{gm.won ? '승' : '패'} {gm.score}</span>
+                {gm.showdowns?.map((x, k) => (
+                  <small key={k} className="game__call">{x.text}, {TACTIC_LABEL[x.tactic]}{x.auto ? '(맡김)' : ''} {x.good ? '성공' : '실패'}</small>
+                ))}
               </li>
             ))}
           </ul>

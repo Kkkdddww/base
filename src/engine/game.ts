@@ -1,10 +1,11 @@
 // Plate-appearance game simulation and highlights (CLAUDE.md §6.2, §6.3).
 
 import {
-  ASSIST, CLUTCH, COMPLETE_GAME_MAX_RUNS, ERROR, FATIGUE, MAX_INNINGS, PA, ROLES, STARTER_INNINGS, STEAL, TACTICS,
+  ASSIST, CLUTCH, COMPLETE_GAME_MAX_RUNS, ERROR, FATIGUE, MAX_INNINGS, PA, ROLES, SHOWDOWN, STARTER_INNINGS, STEAL, TACTICS,
 } from './constants.ts'
 import { clamp, mentalTier } from './player.ts'
-import type { Rng } from './rng.ts'
+import { createRng, type Rng } from './rng.ts'
+import type { Tactic } from './showdown.ts'
 import { battingValue, defenseValue } from './strength.ts'
 import { personalClutch } from './personality.ts'
 import { catcherLeadBonus, clutchFactor, eyeBonus, eyeTire, fireballK, rangeBonus, releaseHitShift } from './talent.ts'
@@ -16,6 +17,73 @@ export type PaResult = 'BB' | 'K' | 'OUT' | 'E' | '1B' | 'XBH' | 'HR'
 export interface GameOptions {
   /** Official tournament game: hidden mental matters in close late innings (§6.3). */
   official: boolean
+  /** 승부처: what the manager decided, by plate appearance. */
+  rulings?: readonly Ruling[]
+  /** Sees every plate appearance as it starts (how showdowns are found). Changes nothing. */
+  watch?: (m: Moment) => void
+  /** From this plate appearance on, chance comes from another stream (승률 엿보기). */
+  branch?: { at: number; seed: number }
+}
+
+/** One plate appearance as it starts. */
+export interface Moment {
+  /** Plate appearance of this game, from 0. */
+  index: number
+  inning: number
+  half: Side
+  outs: number
+  bases: readonly (Player | null)[]
+  score: Score
+  batter: Player
+  /** His place in the order, 0–8, and who follows him. */
+  slot: number
+  next: Player
+  pitcher: Player
+  /** He is in his last inning: a starter at his limit, a reliever short of stamina in his second. */
+  tired: boolean
+  /** Relievers who have not pitched yet, best first. */
+  fresh: readonly Player[]
+  catcher: Player | null
+  fielders: readonly Player[]
+  /** A runner went on his own or a sacrifice was on here, so it is not the manager's moment. */
+  busy?: boolean
+}
+
+/** 승부처: the tactic for one plate appearance. `edge` moves its chance of success; its luck is its own. */
+export interface Ruling {
+  at: number
+  tactic: Tactic
+  /** 대타 / 투수 교체. */
+  player?: Player
+  edge: number
+  seed: number
+}
+
+/** How a ruled plate appearance went (the 5-step broadcast reads this). */
+export interface Play {
+  tactic: Tactic
+  /** Who batted in the end, and against whom. */
+  batter: string
+  pitcher: string
+  /** 주자 스타트: who ran, and whether he made it. */
+  runner?: string
+  stole?: boolean
+  /** null: the inning ended on the bases. */
+  result: PaResult | null
+  /** Bunt: runners moved up though the batter was out / the throw got away. */
+  sacrificed?: boolean
+  wild?: boolean
+  doublePlay?: boolean
+  runs: number
+  inning: number
+  half: Side
+  /** Bases and score after the steal (if any), then after the plate appearance. */
+  afterSteal?: { outs: number; bases: [boolean, boolean, boolean] }
+  outs: number
+  bases: [boolean, boolean, boolean]
+  score: Score
+  /** The game ended on it. */
+  over: boolean
 }
 
 /** Something that happened, for box scores, clues and highlights. */
@@ -46,6 +114,8 @@ export interface GameResult {
   pitchersUsed: Record<Side, string[]>
   /** Batter id of the 결승타 (go-ahead RBI that held), if any. */
   winningHit: string | null
+  /** One per ruling (승부처). */
+  plays?: Play[]
 }
 
 const other = (s: Side): Side => (s === 'home' ? 'away' : 'home')
@@ -80,23 +150,52 @@ function pitOf(p: Player, k: number, lead: number, faced: number): Pit {
   }
 }
 
-/** One plate appearance, exactly the §6.2 formula plus errors on balls in play (§6.3). */
-export function plateAppearance(rng: Rng, b: Bat, p: Pit, dfn: number): PaResult {
+/** The §6.2 formula: a walk, a strikeout, and a hit or an error on the ball in play (§6.3). */
+function chances(b: Bat, p: Pit, dfn: number) {
   const eye = b.eye ?? 0
-  const walk = PA.walkBase + (50 - p.control) * PA.walkControl + eye
-  const k = Math.max(PA.kMin, PA.kBase + (p.velo - b.contact) * PA.kDiff - eye + (p.kShift ?? 0))
-  const x = rng.next()
-  if (x < walk) return 'BB'
-  if (x < walk + k) return 'K'
-  const hit = PA.hitBase + (b.contact - p.breaking) * PA.hitDiff - (dfn - 50) * PA.hitDefense + (p.hitShift ?? 0)
-  if (rng.next() >= hit) {
-    const err = clamp(ERROR.base + (50 - dfn) * ERROR.perDefense, ERROR.min, ERROR.max)
-    return rng.next() < err ? 'E' : 'OUT'
+  return {
+    walk: PA.walkBase + (50 - p.control) * PA.walkControl + eye,
+    k: Math.max(PA.kMin, PA.kBase + (p.velo - b.contact) * PA.kDiff - eye + (p.kShift ?? 0)),
+    hit: PA.hitBase + (b.contact - p.breaking) * PA.hitDiff - (dfn - 50) * PA.hitDefense + (p.hitShift ?? 0),
+    err: clamp(ERROR.base + (50 - dfn) * ERROR.perDefense, ERROR.min, ERROR.max),
   }
+}
+
+function hitKind(rng: Rng, b: Bat): PaResult {
   const hr = Math.max(PA.hrMin, PA.hrBase + (b.power - 50) * PA.hrPower)
   const xbh = Math.max(PA.xbhMin, PA.xbhBase + (b.power - 50) * PA.xbhPower)
   const y = rng.next()
   return y < hr ? 'HR' : y < hr + xbh ? 'XBH' : '1B'
+}
+
+/** One plate appearance, exactly the §6.2 formula plus errors on balls in play (§6.3). */
+export function plateAppearance(rng: Rng, b: Bat, p: Pit, dfn: number): PaResult {
+  const c = chances(b, p, dfn)
+  const x = rng.next()
+  if (x < c.walk) return 'BB'
+  if (x < c.walk + c.k) return 'K'
+  if (rng.next() >= c.hit) return rng.next() < c.err ? 'E' : 'OUT'
+  return hitKind(rng, b)
+}
+
+/** The batter's chance to reach base. */
+function onBase(b: Bat, p: Pit, dfn: number): number {
+  const c = chances(b, p, dfn)
+  return c.walk + (1 - c.walk - c.k) * (c.hit + (1 - c.hit) * c.err)
+}
+
+const inBounds = (p: number) => clamp(p, SHOWDOWN.min, SHOWDOWN.max)
+
+/**
+ * 승부처: the same plate appearance with the batter's chance to reach moved by `edge`. The result
+ * already drawn stays unless the move itself turns it, so an edge of 0 is the plain simulation.
+ */
+function nudge(rng: Rng, res: PaResult, reach: number, edge: number, b: Bat): PaResult {
+  const to = inBounds(reach + edge)
+  const on = res !== 'K' && res !== 'OUT'
+  if (to > reach && !on && rng.next() < (to - reach) / (1 - reach)) return hitKind(rng, b)
+  if (to < reach && on && rng.next() < (reach - to) / reach) return rng.next() < 0.4 ? 'K' : 'OUT'
+  return res
 }
 
 interface TeamState {
@@ -123,6 +222,8 @@ interface TeamState {
   relief: Player | null
   reliefInnings: number
   usedRelief: Set<string>
+  /** 승부처: the manager changed pitchers, so the bullpen goes on from there, one arm at a time. */
+  manual: boolean
 }
 
 function teamState(l: Lineup): TeamState {
@@ -155,6 +256,7 @@ function teamState(l: Lineup): TeamState {
     relief: null,
     reliefInnings: 0,
     usedRelief: new Set(),
+    manual: false,
     outfielders: (['LF', 'CF', 'RF'] as const).map(byPos).filter((p): p is Player => p !== null),
   }
 }
@@ -171,6 +273,7 @@ const pitcherAt = (t: TeamState): Player =>
  */
 function choosePitcher(t: TeamState, inning: number, runsAllowed: number, lead: number): boolean {
   if (t.pitcherIdx === -1) return false
+  if (t.manual) return chooseAfterChange(t, inning, lead)
   if (t.lineup.setup?.length) return chooseWithSetup(t, inning, runsAllowed, lead)
   const leading = lead > 0
   const save = t.lineup.closer && inning >= 9 && lead >= 1 && lead <= ROLES.saveLead
@@ -244,6 +347,40 @@ function chooseWithSetup(t: TeamState, inning: number, runsAllowed: number, lead
   return false
 }
 
+/** 승부처 `투수 교체`: he comes in right now. */
+function bringIn(t: TeamState, p: Player): void {
+  for (const x of t.lineup.bullpen.slice(0, Math.max(0, t.pitcherIdx))) t.usedRelief.add(x.id)
+  t.manual = true
+  t.pitcherIdx = 1
+  t.relief = p
+  t.reliefInnings = 1
+  t.usedRelief.add(p.id)
+}
+
+/** After a manual change: two innings each, then the next arm who has not pitched; the closer as ever. */
+function chooseAfterChange(t: TeamState, inning: number, lead: number): boolean {
+  if (t.lineup.closer && inning >= 9 && lead >= 1 && lead <= ROLES.saveLead) {
+    t.pitcherIdx = -1
+    return true
+  }
+  const next = t.reliefInnings < ROLES.setupInnings ? undefined : t.lineup.bullpen.find((p) => !t.usedRelief.has(p.id))
+  if (next) bringIn(t, next)
+  else t.reliefInnings++
+  return false
+}
+
+/** His last inning: a starter at his limit, a reliever short of stamina in his second. */
+function isTired(t: TeamState, inning: number): boolean {
+  if (t.pitcherIdx === 0) return inning >= Math.floor(t.starterLimit)
+  if (t.pitcherIdx === -1 || pitcherAt(t).pitch.stamina.cur >= SHOWDOWN.signal.weak) return false
+  return t.relief ? t.reliefInnings >= ROLES.setupInnings : (inning - Math.floor(t.starterLimit)) % 2 === 0
+}
+
+const stealChance = (runner: Player, catcher: Player | null) =>
+  clamp(STEAL.successBase + (runner.bat.speed.cur - (catcher?.bat.arm.cur ?? 50)) * STEAL.successPerPoint, STEAL.successMin, STEAL.successMax)
+
+const taken = (bases: readonly (Player | null)[]): [boolean, boolean, boolean] => [!!bases[0], !!bases[1], !!bases[2]]
+
 export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOptions): GameResult {
   const teams: Record<Side, TeamState> = { home: teamState(home), away: teamState(away) }
   const score: Score = { away: 0, home: 0 }
@@ -253,6 +390,12 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
   const pitchersUsed: Record<Side, string[]> = { home: [], away: [] }
   const line = (id: string) => (batting[id] ??= { pa: 0, ab: 0, h: 0, hr: 0, rbi: 0, bb: 0, k: 0 })
   const pline = (id: string) => (pitching[id] ??= { outs: 0, runs: 0, k: 0, bb: 0 })
+  const plays: Play[] = []
+  /** The plate appearance the last ruling was settled on. */
+  let settled = -1
+  /** 고의 4구: the ruling is settled on the batter after the walk. */
+  let held: Ruling | null = null
+  let plate = -1
 
   let inning = 0
   for (;;) {
@@ -266,7 +409,7 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
       if (choosePitcher(fld, inning, score[half], score[fieldSide] - score[half])) {
         events.push({ kind: 'closer', inning, half, pitcher: fld.lineup.closer!.id })
       }
-      const pitcher = pitcherAt(fld)
+      let pitcher = pitcherAt(fld)
       if (pitchersUsed[fieldSide].at(-1) !== pitcher.id) pitchersUsed[fieldSide].push(pitcher.id)
 
       let outs = 0
@@ -280,8 +423,46 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
           bat.order[slot] = bat.pinch
           bat.pinch = null
         }
-        const batter = bat.order[slot]
+        let batter = bat.order[slot]
         bat.next++
+
+        plate++
+        if (opts.branch?.at === plate) rng = createRng(opts.branch.seed)
+        let moment: Moment | null = null
+        if (opts.watch) {
+          moment = {
+            index: plate, inning, half, outs, bases: [...bases], score: { ...score }, batter, slot, next: bat.order[bat.next % bat.order.length], pitcher,
+            tired: isTired(fld, inning),
+            fresh: fld.lineup.bullpen.filter((x) => !pitchersUsed[fieldSide].includes(x.id)),
+            catcher: fld.catcher, fielders: fld.lineup.batters,
+          }
+          opts.watch(moment)
+        }
+        const now = opts.rulings?.find((r) => r.at === plate) ?? null
+        if (now?.tactic === 'pinch' && now.player) {
+          events.push({ kind: 'pinchHit', inning, half, batter: now.player.id, replaced: batter.id })
+          batter = bat.order[slot] = now.player
+        }
+        if (now?.tactic === 'change' && now.player) {
+          bringIn(fld, now.player)
+          pitcher = now.player
+          pitchersUsed[fieldSide].push(pitcher.id)
+        }
+        if (now?.tactic === 'walk') {
+          // 1st is open, so nobody is forced in. The next batter settles it.
+          line(batter.id).pa++
+          line(batter.id).bb++
+          pline(pitcher.id).bb++
+          bases[0] = batter
+          events.push({ kind: 'pa', inning, half, batter: batter.id, pitcher: pitcher.id, result: 'BB', runs: 0, rbi: 0, scoreAfter: { ...score }, clutch })
+          held = now
+          continue
+        }
+        const ruling = now ?? held
+        const luck = createRng(ruling?.seed ?? 0)
+        held = null
+        const play = ruling && { tactic: ruling.tactic, batter: batter.id, pitcher: pitcher.id, inning, half }
+        if (ruling) settled = plate
 
         const faced = fld.faced[pitcher.id] ?? 0
         fld.faced[pitcher.id] = faced + 1
@@ -293,14 +474,13 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
 
         // Steal attempt: runner on 1st, 2nd empty (§6.3 arm).
         const r1 = bases[0]
-        if (r1 && !bases[1] && outs < 2) {
+        if (r1 && !bases[1] && outs < 2 && ruling?.tactic !== 'walk') {
           const attempt = bat.running
             ? (r1.bat.speed.cur - TACTICS.running.speedFrom) / TACTICS.running.divisor
             : (r1.bat.speed.cur - STEAL.speedFrom) / STEAL.attemptDivisor
           if (attempt > 0 && rng.next() < attempt) {
-            const arm = fld.catcher?.bat.arm.cur ?? 50
-            const success = clamp(STEAL.successBase + (r1.bat.speed.cur - arm) * STEAL.successPerPoint, STEAL.successMin, STEAL.successMax)
-            if (rng.next() < success) {
+            if (moment) moment.busy = true
+            if (rng.next() < stealChance(r1, fld.catcher)) {
               bases[1] = r1
               bases[0] = null
               events.push({ kind: 'stolenBase', inning, half, runner: r1.id })
@@ -317,9 +497,35 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
           }
         }
 
+        // 승부처 `주자 스타트`: the lead runner goes; if he makes it, the batter gets his plain at-bat.
+        let run: Pick<Play, 'runner' | 'stole' | 'afterSteal'> = {}
+        if (ruling?.tactic === 'steal') {
+          const from = bases[1] && !bases[2] ? 1 : 0
+          const runner = bases[from]
+          if (runner) {
+            const stole = luck.next() < inBounds(stealChance(runner, fld.catcher) + ruling.edge)
+            bases[from] = null
+            if (stole) {
+              bases[from + 1] = runner
+              events.push({ kind: 'stolenBase', inning, half, runner: runner.id })
+            } else {
+              outs++
+              pline(pitcher.id).outs++
+              events.push({ kind: 'caughtStealing', inning, half, catcher: fld.catcher?.id ?? '', runner: runner.id })
+            }
+            run = { runner: runner.id, stole, afterSteal: { outs, bases: taken(bases) } }
+            if (outs >= 3) {
+              bat.next--
+              plays.push({ ...play!, ...run, result: null, runs: 0, outs, bases: taken(bases), score: { ...score }, over: false })
+              break
+            }
+          }
+        }
+
         // 번트 작전: a weak bat gives himself up to move the runners (nobody out, close game, 3rd empty).
-        if (bat.bunters.has(batter.id) && outs === 0 && (bases[0] || bases[1]) && !bases[2]
+        if (!ruling && bat.bunters.has(batter.id) && outs === 0 && (bases[0] || bases[1]) && !bases[2]
           && inning >= TACTICS.bunt.fromInning && Math.abs(score.home - score.away) <= TACTICS.bunt.maxRunDiff) {
+          if (moment) moment.busy = true
           const success = rng.next() < TACTICS.bunt.success
           // A good bunt by a quick runner is sometimes beaten out for a hit.
           const safe = success && rng.next() < batter.bat.speed.cur * TACTICS.bunt.beatOutPerSpeed
@@ -339,7 +545,13 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
           continue
         }
 
-        const res = plateAppearance(rng, b, p, fld.defense)
+        const reach = ruling ? onBase(b, p, fld.defense) : 0
+        const bunting = ruling?.tactic === 'bunt'
+        let res = bunting ? (luck.next() < inBounds(reach + ruling.edge) ? '1B' : 'OUT') : plateAppearance(rng, b, p, fld.defense)
+        // The steal and the bunt have used their edge up; the field's edge works against the batter.
+        if (ruling && !bunting && ruling.tactic !== 'steal') res = nudge(luck, res, reach, ruling.tactic === 'swing' || ruling.tactic === 'pinch' ? ruling.edge : -ruling.edge, b)
+        let bunted: Pick<Play, 'sacrificed' | 'wild'> = {}
+        let doublePlay = false
         const L = line(batter.id)
         const PL = pline(pitcher.id)
         L.pa++
@@ -373,6 +585,24 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
             L.ab++
             PL.outs++
             outs++
+            if (bunting && outs < 3 && luck.next() < (bases[2] ? SHOWDOWN.squeeze : SHOWDOWN.sacrifice)) {
+              // 희생 번트: everyone moves up.
+              if (bases[2]) score1(1)
+              bases[2] = bases[1]
+              bases[1] = bases[0]
+              bases[0] = null
+              rbi = runs
+              bunted = { sacrificed: true }
+            }
+            if (ruling?.tactic === 'infieldIn' && outs < 3 && luck.next() < SHOWDOWN.doublePlay) {
+              const at = bases[2] ? 2 : bases[1] ? 1 : 0
+              if (bases[at]) {
+                bases[at] = null
+                PL.outs++
+                outs++
+                doublePlay = true
+              }
+            }
             break
           case 'E': {
             L.ab++
@@ -392,8 +622,20 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
             const r1b = bases[0]
             bases[2] = null
             bases[1] = null
+            if (bunting) {
+              // Beaten out: one base each, and one more if the throw gets away.
+              const wild = luck.next() < SHOWDOWN.wildThrow
+              bunted = { wild }
+              if (r2 && wild) score1(1)
+              bases[2] = wild ? r1b : r2
+              bases[1] = wild ? batter : r1b
+              bases[0] = wild ? null : batter
+              rbi = runs
+              break
+            }
             if (r2) {
-              if (rng.next() < r2.bat.speed.cur / PA.extraBaseDivisor) {
+              // With the infield in, a ball through scores him every time.
+              if (rng.next() < (ruling?.tactic === 'infieldIn' ? 1 : r2.bat.speed.cur / PA.extraBaseDivisor)) {
                 // Trying to score from 2nd: an outfielder may throw him out (§6.3 보살).
                 const of = fld.outfielders.length ? fld.outfielders[Math.floor(rng.next() * fld.outfielders.length)] : null
                 const out = of ? clamp(ASSIST.base + (of.bat.arm.cur - r2.bat.speed.cur) * ASSIST.perPoint, 0, ASSIST.max) : 0
@@ -438,6 +680,9 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
         PL.runs += runs
         score[half] += runs
         events.push({ kind: 'pa', inning, half, batter: batter.id, pitcher: pitcher.id, result: res, runs, rbi, scoreAfter: { ...score }, clutch })
+        if (play) {
+          plays.push({ ...play, ...run, ...bunted, ...(doublePlay ? { doublePlay } : {}), result: res, runs, outs, bases: taken(bases), score: { ...score }, over: false })
+        }
 
         // Walk-off.
         if (half === 'home' && inning >= 9 && score.home > score.away) break
@@ -453,7 +698,11 @@ export function simulateGame(rng: Rng, home: Lineup, away: Lineup, opts: GameOpt
   }
 
   const winner: Side = score.home > score.away ? 'home' : 'away'
-  return { score, winner, innings: inning, events, batting, pitching, pitchersUsed, winningHit: findWinningHit(events, winner) }
+  if (settled === plate && plays.length) plays[plays.length - 1].over = true
+  return {
+    score, winner, innings: inning, events, batting, pitching, pitchersUsed, winningHit: findWinningHit(events, winner),
+    ...(plays.length ? { plays } : {}),
+  }
 }
 
 function pickFielder(rng: Rng, t: TeamState): Player | null {

@@ -11,6 +11,10 @@ const PATHS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   swap: 'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4',
   chevron: 'M9 5l7 7-7 7',
+  // ◎ ○ △: drawn, because fonts disagree on their size.
+  good: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
+  even: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z',
+  bad: 'M12 4l9 16H3z',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
 } as const
 

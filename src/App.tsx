@@ -19,6 +19,7 @@ import { PlayerCard } from './ui/screens/PlayerCard.tsx'
 import { Records } from './ui/screens/Records.tsx'
 import { Roster } from './ui/screens/Roster.tsx'
 import { Scout } from './ui/screens/Scout.tsx'
+import { ShowdownTurn } from './ui/screens/Showdown.tsx'
 import { Tutorial } from './ui/screens/Tutorial.tsx'
 import { tutorialDone } from './ui/storage.ts'
 
@@ -76,7 +77,7 @@ function RunScreens() {
   return (
     <NavCtx.Provider value={nav}>
       {g.saveFailed && <p className="callout callout--warn p" role="status">기기 저장 공간이 부족해 진행이 저장되지 않았다.</p>}
-      {page ? (
+      {g.scene ? <ShowdownTurn /> : page ? (
         page.kind === 'player' ? <PlayerCard key={page.id} id={page.id} />
           : page.kind === 'draft' ? <DraftCard playerId={page.playerId} />
             : page.kind === 'report' ? <MonthReportPage />
@@ -97,7 +98,7 @@ function RunScreens() {
           </nav>
         </>
       )}
-      {!page && awake.length > 0 && <Awaken a={awake[0]} onClose={() => setAwake((xs) => xs.slice(1))} />}
+      {!page && !g.scene && awake.length > 0 && <Awaken a={awake[0]} onClose={() => setAwake((xs) => xs.slice(1))} />}
     </NavCtx.Provider>
   )
 }

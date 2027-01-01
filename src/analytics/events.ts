@@ -9,6 +9,7 @@ export type DecisionType =
 /** Ad button placements (§11, plus the locked-position button on the player card §10). */
 export type AdPlacement =
   | 'potential_preview' | 'freshmen_reroll' | 'transfer_other_positions' | 'opponent_analysis' | 'season_banner' | 'locked_position'
+  | 'showdown_peek'
 
 export interface EventProps {
   app_open: { is_returning: boolean; referrer: string }
@@ -19,6 +20,9 @@ export interface EventProps {
   tutorial_win: { choice: string; seconds: number }
   tutorial_complete: { seconds: number }
   highlight_skip: { step: number }
+  showdown_shown: { inning: number; scoreDiff: number }
+  /** `action`: the tactic, or 'auto' / 'rest' for 맡기기. `delta`: what it added to the chance. */
+  showdown_choice: { action: string; hintMatch: boolean; delta: number }
   run_start: { seed_date: number }
   month_advance: { year: number; month: number; skipped: boolean }
   decision: { type: DecisionType }

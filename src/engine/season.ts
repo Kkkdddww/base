@@ -24,6 +24,7 @@ import {
   facilityGrowth, facilityStats, fatigueCarry, nextCost, noFacilities, observationBonus, type Facilities, type FacilityId,
 } from './facility.ts'
 import { simulateGame } from './game.ts'
+import type { Dugout, ShowdownNote } from './showdown.ts'
 import {
   checkStandingGoals, chooseGoal, conversionMorale, failGoal, groupOf, monthlyMorale, reachGoal, tournamentMorale,
 } from './morale.ts'
@@ -52,6 +53,8 @@ export interface GameSummary {
   opponent: string
   score: string
   won: boolean
+  /** 승부처: what was decided in it, and how it went. */
+  showdowns?: ShowdownNote[]
 }
 
 export interface MonthReport {
@@ -485,6 +488,12 @@ export function lineupFor(state: GameState, s: School): Lineup {
   return l
 }
 
+/** Ours who can play but are not in the lineup. */
+function benchOf(state: GameState, l: Lineup): Player[] {
+  const on = new Set([...l.batters, l.ace, ...l.bullpen, ...(l.closer ? [l.closer] : []), ...(l.pinchHitter ? [l.pinchHitter] : [])].map((p) => p.id))
+  return userSchool(state).players.filter((p) => isEligible(state, p) && !on.has(p.id))
+}
+
 /** The rival: the strongest 강호 of our region (a school a step above, never a 명문). */
 function pickRival(schools: School[]): string {
   const user = userOf(schools)
@@ -556,9 +565,10 @@ export function observePlayer(state: GameState, playerId: string, kind: Observat
 
 /**
  * Play one month. `expectedMonthIndex` guards against a double tap playing two months: the call is
- * refused unless the state is still at that month.
+ * refused unless the state is still at that month. `dugout` decides our showdowns; without one, every
+ * game is the plain simulation.
  */
-export function advanceMonth(state: GameState, expectedMonthIndex?: number): MonthReport {
+export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugout?: Dugout): MonthReport {
   if (expectedMonthIndex !== undefined && expectedMonthIndex !== state.monthIndex) throw new Error('month already played')
   if (state.finished) throw new Error('run finished')
   if (state.freshmanCandidates) throw new Error('choose freshmen first')
@@ -577,10 +587,13 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   const lineups = new Map(state.schools.map((s) => [s.id, lineupFor(state, s)]))
   const entries = new Map<string, Entry>(state.schools.map((s) => [s.id, {
     school: s, lineup: lineups.get(s.id)!, saveAce: s.isUser && state.saveAce,
-    ...(s.isUser ? { fatigueCarry: fatigueCarry(state.facilities) } : {}),
+    ...(s.isUser ? { fatigueCarry: fatigueCarry(state.facilities), bench: benchOf(state, lineups.get(s.id)!) } : {}),
   }]))
   const pointsBefore = state.points[user.id] ?? 0
-  const book: TournamentBook = { points: state.points, userGames: [], userHighlights: [], league: emptyTotals(), games: {} }
+  const book: TournamentBook = {
+    points: state.points, userGames: [], userHighlights: [], league: emptyTotals(), games: {},
+    ...(dugout ? { showdowns: { dugout, seed: `${state.runSeed}:${state.monthIndex}`, month } } : {}),
+  }
   const rankBefore = state.rank[user.id] ?? 64
   const tournament = MONTH_INFO[month].tournament
   if (tournament) playTournamentMonth(state, rng, book, entries, month, runYear, report)
@@ -590,6 +603,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     opponent: g.opponent,
     score: g.home ? `${g.result.score.home}:${g.result.score.away}` : `${g.result.score.away}:${g.result.score.home}`,
     won: g.won,
+    ...(g.showdowns ? { showdowns: g.showdowns } : {}),
   }))
   report.highlights = userHighlights(book).map((h) => h.text)
   if (tournament) updateRanks(state)

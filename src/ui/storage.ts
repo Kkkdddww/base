@@ -2,6 +2,7 @@
 // so a reload replays exactly the same months.
 
 import { SAVE_VERSION, type GameState } from '../engine/season.ts'
+import type { Choice } from '../engine/showdown.ts'
 
 export interface Save {
   version: number
@@ -27,6 +28,8 @@ export interface HallEntry {
 }
 
 const SAVE_KEY = 'bm.save'
+const TURN_KEY = 'bm.turn'
+const PEEK_KEY = 'bm.peek'
 const PREVIEW_KEY = 'bm.preview'
 const TUTORIAL_KEY = 'bm.tutorialDone'
 const HALL_KEY = 'bm.hall'
@@ -70,6 +73,39 @@ export function readSave(): LoadResult {
 
 export function clearSave(): void {
   try { localStorage.removeItem(SAVE_KEY) } catch { /* ignore */ }
+}
+
+/** A tournament month in the middle of its showdowns. A reload carries on from here, never from the top. */
+export interface OpenMonth {
+  runId: string
+  monthIndex: number
+  skip: boolean
+  choices: Choice[]
+}
+
+export function writeTurn(t: OpenMonth | null): void {
+  try {
+    if (t) localStorage.setItem(TURN_KEY, JSON.stringify(t))
+    else localStorage.removeItem(TURN_KEY)
+  } catch { /* ignore */ }
+}
+
+export function readTurn(save: Save): OpenMonth | null {
+  try {
+    const t = JSON.parse(localStorage.getItem(TURN_KEY) ?? 'null') as OpenMonth | null
+    return t && t.runId === save.runId && t.monthIndex === save.state.monthIndex ? t : null
+  } catch {
+    return null
+  }
+}
+
+/** 승률 엿보기 opens once per tournament: where it was used last ("run:year:tournament:showdown"). */
+export function peekedIn(): string | null {
+  try { return localStorage.getItem(PEEK_KEY) } catch { return null }
+}
+
+export function spendPeek(where: string): void {
+  try { localStorage.setItem(PEEK_KEY, where) } catch { /* ignore */ }
 }
 
 export function readHall(): HallEntry[] {

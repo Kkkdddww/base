@@ -13,7 +13,8 @@ create table if not exists public.events (
   constraint events_name_known check (name in (
     'app_open', 'run_start', 'month_advance', 'decision', 'tournament_end', 'season_complete',
     'draft_result', 'run_complete', 'share_click', 'ad_button_click',
-    'tutorial_start', 'tutorial_discover', 'tutorial_choice', 'tutorial_win', 'tutorial_complete', 'highlight_skip'
+    'tutorial_start', 'tutorial_discover', 'tutorial_choice', 'tutorial_win', 'tutorial_complete', 'highlight_skip',
+    'showdown_shown', 'showdown_choice'
   )),
   constraint events_props_small check (octet_length(props::text) <= 2000),
   constraint events_version_short check (char_length(app_version) <= 32)

@@ -4,9 +4,14 @@
 
 import { AWAKEN, CARD, CURRENT_GRADE_MIN, DESIRE, GRADES } from './constants.ts'
 import { leadOf } from './leads.ts'
+import { PERSONALITIES } from './personality.ts'
 import { clamp, currentGrade, currentOverall, gradeIndex } from './player.ts'
 import { createRng, hashString, uniform } from './rng.ts'
 import { BAT_STATS, PITCH_STATS, type Grade, type Month, type Player, type StatValue } from './types.ts'
+
+/** 특성 in brackets: a lead's own, otherwise the personality. */
+export const traitOf = (p: Player): string | null =>
+  leadOf(p)?.trait ?? (p.personality ? PERSONALITIES[p.personality].name : null)
 
 // ── The shown grade ─────────────────────────────────────────
 

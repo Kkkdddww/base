@@ -505,6 +505,48 @@ export const TACTICS = {
   starterMinQuick: 4,
 } as const
 
+/**
+ * 승부처 (v2.3 §3.4, showdown.ts): one close, late plate appearance the manager decides. `edge` is added
+ * to the chance of the validated plate appearance; everything else about a game is unchanged.
+ */
+export const SHOWDOWN = {
+  fromInning: 6,
+  maxRunDiff: 2,
+  /** Each plate appearance that qualifies counts with this chance; the tensest one left is the showdown. */
+  chance: 0.7,
+  /** What makes one tenser than another, in runs of difference: each inning, a runner in scoring position, a game that can end right here. */
+  tension: { inning: 0.5, scoring: 1.5, ending: 1.5 },
+  /** Per game. Semifinals and finals: one at bat and one in the field. */
+  perGame: 1,
+  perBigGame: 2,
+  /** The hint fits the tactic / goes against it / 맡기기 when something fits. */
+  edge: { good: 0.12, even: 0, bad: -0.1, auto: 0.06 },
+  desireFrom: 80,
+  desire: 0.1,
+  /** The pinch hitter has studied this pitcher. */
+  scouted: 0.08,
+  /** 남기훈 off the bench; 백도현 on the mound from the 9th. */
+  oneChance: 0.12,
+  lastStand: 0.05,
+  lastStandFrom: 9,
+  min: 0.02,
+  max: 0.98,
+  /** A bunt that is not beaten out still moves the runners this often (nobody or one out), a runner on 3rd less often; a safe one is thrown away this often. */
+  sacrifice: 0.8,
+  squeeze: 0.3,
+  wildThrow: 0.35,
+  /** 내야 앞 당기기: a ball in play caught also takes a runner this often. */
+  doublePlay: 0.35,
+  /** What the cards have to show for a tactic to fit (B 이상, D 이하, E 이하), and how much better one player must be than another. */
+  signal: { strong: 60, weak: 50, slow: 40, gap: 6 },
+  /** A bench bat has studied the pitcher with chance (노력 − from) × per. */
+  study: { from: 50, per: 1 / 100 },
+  /** Cards to choose from for 대타 and 투수 교체. */
+  picks: 3,
+  /** 승률 엿보기: games played out per option. */
+  peekGames: 240,
+} as const
+
 /** School facilities (고도화 7단계, facility.ts). Built with the school's budget; user's school only. */
 export const FACILITY = {
   maxLevel: 2,

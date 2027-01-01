@@ -39,7 +39,7 @@ const NINTH_VIEW: ShowdownView = {
   options: [{ tactic: 'swing', mark: 'even' }, { tactic: 'bunt', mark: 'good' }, { tactic: 'steal', mark: 'even' }],
 }
 
-const WON: Situation = { ...at(9, 'home', 2, '', 2, 1), over: true }
+const WON: Situation = { ...at(9, 'home', 2, '', 2, 1), over: true, lit: true }
 /** Every road ends 2 : 1; the choice only changes the story. */
 const RELAY: Record<'swing' | 'bunt' | 'steal', Step[]> = {
   bunt: steps(
@@ -176,7 +176,7 @@ export function Tutorial({ onDone }: { onDone: () => void }) {
         <p className="p muted">
           {trusted ? '송태오는 그 뒤로 공을 놓치지 않았다.' : '백도현과 사인을 맞추자 공이 빠지지 않았다.'} 한 점 뒤진 채 9회말.
         </p>
-        <ShowdownPanel view={NINTH_VIEW} onChoose={(t) => { track('tutorial_choice', { choice: t }); setChoice(t); setBeat('relay') }} />
+        <ShowdownPanel view={NINTH_VIEW} onChoose={({ tactic }) => { track('tutorial_choice', { choice: tactic }); setChoice(tactic); setBeat('relay') }} />
       </main>
     )
   }

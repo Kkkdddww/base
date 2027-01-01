@@ -2,8 +2,6 @@
 
 import type { ShownCard } from '../engine/card.ts'
 import { POSITION_GROUP, SYSTEMS } from '../engine/constants.ts'
-import { leadOf } from '../engine/leads.ts'
-import { PERSONALITIES } from '../engine/personality.ts'
 import { currentGrade, currentOverall, currentPotential, gradeIndex, overallAt, potentialGrade, potentialsByPosition } from '../engine/player.ts'
 import { cardOf, cleanupId, type GameState } from '../engine/season.ts'
 import type { FieldPos, Grade, Player, Position } from '../engine/types.ts'
@@ -26,9 +24,7 @@ export function cardFor(s: GameState, p: Player): ShownCard {
   return cardOf(s, p, c.id)
 }
 
-/** 특성 in brackets: a lead's own, otherwise the personality. */
-export const traitOf = (p: Player): string | null =>
-  leadOf(p)?.trait ?? (p.personality ? PERSONALITIES[p.personality].name : null)
+export { traitOf } from '../engine/card.ts'
 
 export const ALL_POSITIONS: readonly (FieldPos | 'P')[] = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF']
 
