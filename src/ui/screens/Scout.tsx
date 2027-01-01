@@ -1,7 +1,7 @@
 // 스카우트 (v0.1: 전학 창구만, §7.4). Full scouting of other schools is v0.2.
 
 import { useState } from 'react'
-import { POSITION_LABEL, TRANSFER } from '../../engine/constants.ts'
+import { POSITION_LABEL, SYSTEMS, TRANSFER } from '../../engine/constants.ts'
 import { acceptTransfer, currentMonth, transferOffers } from '../../engine/season.ts'
 import { PERSONALITIES } from '../../engine/personality.ts'
 import { GradePair, Sheet } from '../components/common.tsx'
@@ -40,14 +40,13 @@ export function Scout() {
                 <button type="button" className="btn-small" onClick={() => setTake(p.id)}>데려오기</button>
               </div>
             ))}
-            <p className="p faint" style={{ marginTop: 8 }}>이름을 누르면 포지션별 잠재력을 볼 수 있다. 잠재력이 높아도 그만큼 크는지는 사람마다 다르다. 전 학교 코치의 말은 대개 맞지만 늘 맞지는 않는다. 관찰로 더 확인할 수 있다.</p>
+            <p className="p faint" style={{ marginTop: 8 }}>이름을 누르면 선수 카드가 열린다. 잠재력이 높아도 그만큼 크는지는 사람마다 다르다. 전 학교 코치의 말은 대개 맞지만 늘 맞지는 않는다.{SYSTEMS.observation ? ' 관찰로 더 확인할 수 있다.' : ''}</p>
           </section>
         </>
       ) : (
         <section className="card stack">
           <h2 className="h2">전학 창구</h2>
           <p className="p muted">다른 학교 선수의 전학은 1월과 8월에만 받을 수 있다. 다음 창구는 {next}월.</p>
-          <p className="p faint">타교 선수 관찰은 다음 업데이트에서 열린다.</p>
         </section>
       )}
 

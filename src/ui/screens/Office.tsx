@@ -1,20 +1,21 @@
-// 감독실 (§10-2): year·month, 12-month bar, national rank, this month, players to watch, next month.
+// 감독실 (§10-2, v2.3): year·month, 12-month bar, national rank, this year's goals, the leads, this month.
 
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
 import { monthOfSchoolYear } from '../../engine/calendar.ts'
-import { SCHOOL_COLOR_LABEL, TRANSFER } from '../../engine/constants.ts'
+import { POSITION_LABEL, SCHOOL_COLOR_LABEL, SYSTEMS, TRANSFER } from '../../engine/constants.ts'
 import { FACILITIES, FACILITY_IDS, nextCost } from '../../engine/facility.ts'
 import { wantsTalk } from '../../engine/morale.ts'
 import { currentGrade } from '../../engine/player.ts'
 import {
-  buildFacility, currentMonth, isEligible, lineupFor, MONTH_INFO, userSchool, type GameState, type MonthReport,
+  buildFacility, currentMonth, isEligible, lineupFor, MONTH_INFO, playsThisMonth, userSchool, type GameState, type MonthReport,
 } from '../../engine/season.ts'
 import { teamStrength } from '../../engine/strength.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
-import { Chip, PlayerRow, Sheet } from '../components/common.tsx'
+import { Avatar, Chip, PlayerRow, Sheet } from '../components/common.tsx'
 import { talentView } from '../../engine/discovery.ts'
-import { betterPosition, seesAll } from '../format.ts'
+import { betterPosition, cardFor, seesAll, traitOf } from '../format.ts'
+import { featured } from '../players.ts'
 import { useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
 import { useNav } from '../nav.tsx'
@@ -42,6 +43,7 @@ export function Office() {
   const strength = teamStrength(lineupFor(s, user)).total
   const rank = s.rank[user.id] ?? 64
   const pendingFreshmen = s.freshmanCandidates !== null
+  const inIt = playsThisMonth(s)
   const open = features(s)
   const goals = s.finished ? [] : seasonGoals(s, runYear)
   const tasks = monthTasks(s, g.save)
@@ -56,16 +58,18 @@ export function Office() {
   }
 
   // Complaints: only the two unhappiest get a badge; the rest are one line (첫 시즌 보완 3번).
-  const unhappy = user.players.filter(wantsTalk).sort((a, b) => moraleOf(a) - moraleOf(b))
+  const unhappy = SYSTEMS.morale ? user.players.filter(wantsTalk).sort((a, b) => moraleOf(a) - moraleOf(b)) : []
   const badged = new Set(unhappy.slice(0, 2).map((p) => p.id))
   const watch = user.players.flatMap((p) => {
     const notes: { tone: 'warn' | 'primary' | 'plain' | 'danger'; text: string }[] = []
     if (badged.has(p.id)) notes.push({ tone: 'danger', text: '불만 · 면담 원함' })
     if (p.adaptation) notes.push({ tone: 'warn', text: `${p.adaptation.to === 'P' ? '투수' : '새 포지션'} 적응 ${p.adaptation.elapsed}/${p.adaptation.months}개월` })
     if (p.transfer && !isEligible(s, p)) notes.push({ tone: 'plain', text: `전학 출전 정지 ${p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월` })
-    if (!p.adaptation && betterPosition(p, seesAll(s, g.save, p.id))) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
-    for (const text of new Set(talentView(s.discovery, p).leads.filter((l) => !l.closed && l.stage >= 1 && l.stage <= 2).map((l) => (l.stage === 1 ? '이상 징후' : '재능 추정')))) {
-      notes.push({ tone: 'warn', text })
+    if (SYSTEMS.observation) {
+      if (!p.adaptation && betterPosition(p, seesAll(s, g.save, p.id))) notes.push({ tone: 'warn', text: '다른 포지션 잠재력이 더 높다' })
+      for (const text of new Set(talentView(s.discovery, p).leads.filter((l) => !l.closed && l.stage >= 1 && l.stage <= 2).map((l) => (l.stage === 1 ? '이상 징후' : '재능 추정')))) {
+        notes.push({ tone: 'warn', text })
+      }
     }
     return notes.length ? [{ p, notes }] : []
   }).slice(0, 6)
@@ -84,7 +88,7 @@ export function Office() {
       </section>
 
       <section className="stat-pair">
-        <div className="kpi"><div className="kpi__label">전국 순위</div><div className="kpi__value">{rank}위</div></div>
+        <div className="kpi"><div className="kpi__label">{month === 3 ? '지난해 전국 순위' : '전국 순위'}</div><div className="kpi__value">{rank}위</div></div>
         <div className="kpi">
           <div className="kpi__label">팀 전력</div>
           <div className="kpi__value">{currentGrade(strength)} <span className="faint">{strength.toFixed(0)}</span></div>
@@ -103,16 +107,18 @@ export function Office() {
         </section>
       )}
 
+      <Leads />
+
       <section className="card stack">
         <div className="spread">
           <h2 className="h2">이번 달: {info.event}</h2>
-          {info.tournament && <Chip tone="warn">대회</Chip>}
+          {info.tournament && (inIt ? <Chip tone="warn">대회</Chip> : <Chip tone="plain">출전 없음</Chip>)}
         </div>
-        {info.decision && <p className="p muted">결정할 것: {info.decision}</p>}
+        {info.decision && (month !== 3 || pendingFreshmen) && (inIt || !info.tournament) && <p className="p muted">결정할 것: {info.decision}</p>}
         {month === 6 && user.players.some((p) => p.schoolYear === 3) && (
-          <p className="p faint">3학년에게는 마지막 여름이다. 세우면 사기와 드래프트 노출이 오르고, 1·2학년을 세우면 그들이 더 빨리 큰다.</p>
+          <p className="p faint">3학년에게는 마지막 여름이다. 세우면 {SYSTEMS.morale ? '사기와 ' : ''}드래프트 노출이 오르고, 1·2학년을 세우면 그들이 더 빨리 큰다.</p>
         )}
-        <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트{open.talk ? '·면담' : ''}에 쓴다. 다음 달이면 사라진다.</p>
+        {SYSTEMS.observation && <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트{open.talk ? '·면담' : ''}에 쓴다. 다음 달이면 사라진다.</p>}
         {tasks.length > 0 && (
           <div className="stack" style={{ gap: 8 }}>
             <span className="eyebrow">이번 달 할 일</span>
@@ -131,11 +137,11 @@ export function Office() {
           </>
         ) : (
           <>
-            <button type="button" className="btn-primary" onClick={() => g.advance(false, s.monthIndex)}>다음 달로</button>
+            <button type="button" className="btn-primary" onClick={() => g.advance(false, s.monthIndex)}>이번 달 진행</button>
             <button type="button" className="btn-text" onClick={() => g.advance(true, s.monthIndex)}>다음 대회까지 넘기기</button>
           </>
         )}
-        {info.tournament && !pendingFreshmen && (
+        {info.tournament && inIt && (
           <button type="button" className="btn-small" onClick={() => { track('ad_button_click', { placement: 'opponent_analysis' }); setAnalysis(true) }}>
             {TOURNAMENT_NAME[info.tournament]} 상대 전력 분석 · 광고
           </button>
@@ -163,6 +169,32 @@ export function Office() {
   )
 }
 
+/** 주연: who they are this month, one tap from their cards. */
+function Leads() {
+  const { state: s } = useRun()
+  const nav = useNav()
+  const players = featured(s)
+  if (players.length === 0) return null
+  return (
+    <section className="card" aria-label="우리 팀의 주연" style={{ padding: 'var(--space-4) var(--space-2)' }}>
+      <h2 className="h2" style={{ padding: '0 var(--space-3) var(--space-1)' }}>우리 팀의 주연</h2>
+      <div className="leads">
+        {players.map((p) => {
+          const c = cardFor(s, p)
+          return (
+            <button key={p.id} type="button" className="lead" onClick={() => nav.push({ kind: 'player', id: p.id })}>
+              <Avatar p={p} size={48} />
+              <b>{p.name}</b>
+              <span>{POSITION_LABEL[p.position]} <b>{c.label}</b>{c.reason && <span aria-label={c.reason}>{c.reason.endsWith('↑') ? '↑' : '↓'}</span>}</span>
+              <span>{p.awakened ? '각성' : traitOf(p)}</span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 /** The last month in one card; the full 월간 결산 is a page. */
 function Reports({ reports }: { reports: MonthReport[] }) {
   const nav = useNav()
@@ -170,7 +202,7 @@ function Reports({ reports }: { reports: MonthReport[] }) {
   const games = reports.flatMap((r) => r.games)
   const wins = games.filter((x) => x.won).length
   const c = combine(reports)
-  const lines = reports.flatMap((r) => [...r.lines, ...r.discoveries])
+  const lines = reports.flatMap((r) => [...r.lines, ...(SYSTEMS.observation ? r.discoveries : [])])
   return (
     <section className="card stack">
       <div className="spread">
@@ -209,11 +241,11 @@ function OpponentSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** "투수 왕국", plus 라이벌 / 발굴형 tags. */
+/** "투수 왕국", plus 라이벌 / 발굴형 tags while those systems are on. */
 function styleOf(s: GameState, id: string): string {
   const x = s.schools.find((y) => y.id === id)!
   if (x.isUser) return '우리 학교'
-  return [SCHOOL_COLOR_LABEL[x.color], x.scouting && '발굴형', x.id === s.rivalId && '라이벌'].filter(Boolean).join(' · ')
+  return [SCHOOL_COLOR_LABEL[x.color], SYSTEMS.observation && x.scouting && '발굴형', SYSTEMS.rival && x.id === s.rivalId && '라이벌'].filter(Boolean).join(' · ')
 }
 
 /** 지역 라이벌 (고도화 7단계). */

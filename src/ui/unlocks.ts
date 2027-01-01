@@ -1,8 +1,8 @@
-// Progressive disclosure and the "이번 달 할 일" card (첫 시즌 개선 3번).
-// Screen-only: the engine runs every system from the start, exactly as before. What is open is
-// derived from the run's state, so nothing new is saved. A device that has finished a run sees all.
+// What is on screen and the "이번 달 할 일" card (첫 시즌 개선 3번).
+// v2.3 took the old management cards off: SYSTEMS (constants.ts) keeps each one dark. A system that is
+// switched back on opens step by step as before. Derived from the run's state, so nothing is saved.
 
-import { FACILITY } from '../engine/constants.ts'
+import { FACILITY, SYSTEMS } from '../engine/constants.ts'
 import { FACILITY_IDS } from '../engine/facility.ts'
 import { wantsTalk } from '../engine/morale.ts'
 import { currentMonth, userSchool, type GameState } from '../engine/season.ts'
@@ -23,21 +23,18 @@ export interface Features {
   talk: boolean
 }
 
-const ALL: Features = { tactics: true, staff: true, facility: true, rival: true, talk: true }
-
 /** A device that has finished a run already knows the game. */
 export const isVeteran = () => readHall().length > 0
 
 export function features(s: GameState, veteran = isVeteran()): Features {
-  if (veteran) return ALL
   const m = s.monthIndex
   const user = userSchool(s)
   return {
-    tactics: m >= 1,
-    staff: m >= 3,
-    facility: s.budget >= FACILITY.cost[0] || FACILITY_IDS.some((id) => s.facilities[id] > 0) || m >= 12,
-    rival: s.rivalRecord.w + s.rivalRecord.l > 0 || m >= 8,
-    talk: m >= 12 || user.players.some(wantsTalk),
+    tactics: SYSTEMS.tactics && (veteran || m >= 1),
+    staff: SYSTEMS.tactics && (veteran || m >= 3),
+    facility: SYSTEMS.facility && (veteran || s.budget >= FACILITY.cost[0] || FACILITY_IDS.some((id) => s.facilities[id] > 0) || m >= 12),
+    rival: SYSTEMS.rival && (veteran || s.rivalRecord.w + s.rivalRecord.l > 0 || m >= 8),
+    talk: SYSTEMS.morale && (veteran || m >= 12 || user.players.some(wantsTalk)),
   }
 }
 
@@ -56,7 +53,7 @@ export function monthTasks(s: GameState, save: Save): Task[] {
   const out: Task[] = []
 
   // 1년차 3~5월: the conversion tutorial player, as a scene, until the manager has looked.
-  const tut = s.tutorialId ? user.players.find((p) => p.id === s.tutorialId) : undefined
+  const tut = SYSTEMS.observation && s.tutorialId ? user.players.find((p) => p.id === s.tutorialId) : undefined
   if (tut && runYear === 1 && month <= 5 && !tut.adaptation && !seesAll(s, save, tut.id)) {
     const scene = s.clues.find((c) => c.playerId === tut.id && c.runYear === 1 && c.month === 3)
     out.push({
@@ -69,17 +66,17 @@ export function monthTasks(s: GameState, save: Save): Task[] {
   if (s.transferOffers && s.transferOffers.length > 0) {
     out.push({ id: 'transfer', text: `다른 학교 선수 ${s.transferOffers.length}명이 전학을 원한다. 이번 달이 지나면 닫힌다.`, action: '전학 창구 보기', go: { tab: 'scout' } })
   }
-  const unhappy = user.players.find(wantsTalk)
+  const unhappy = SYSTEMS.morale ? user.players.find(wantsTalk) : undefined
   if (unhappy) {
     out.push({ id: 'talk', text: `${unhappy.name}${subjParticle(unhappy.name)} 감독과 이야기하고 싶어 한다.`, action: '면담하러 가기', go: { page: { kind: 'player', id: unhappy.id } } })
   }
   if (runYear === 1 && month === 4) {
     out.push({ id: 'league', text: '첫 공식전, 주말리그가 시작된다. 누가 어디에 서는지 한 번 보자.', action: '라인업 보기', go: { tab: 'roster' } })
   }
-  if (month === 6 && s.closerId === null && s.setupIds.length === 0) {
+  if (SYSTEMS.tactics && month === 6 && s.closerId === null && s.setupIds.length === 0) {
     out.push({ id: 'staff', text: '토너먼트가 시작된다. 에이스와 필승조·마무리를 정할 수 있다.', action: '마운드 보기', go: { tab: 'roster' } })
   }
-  if (s.budget >= FACILITY.cost[0] && FACILITY_IDS.every((id) => s.facilities[id] === 0)) {
+  if (SYSTEMS.facility && s.budget >= FACILITY.cost[0] && FACILITY_IDS.every((id) => s.facilities[id] === 0)) {
     out.push({ id: 'facility', text: `지원금 ${s.budget}이 모였다. 시설 하나를 지을 수 있다.`, action: '시설 보기', go: { open: 'facility' } })
   }
   return out.slice(0, 2)

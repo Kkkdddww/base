@@ -303,7 +303,7 @@ export const isEligible = (state: GameState, p: Player) =>
 
 /** Month events and decisions (§7.1), for the office screen and "다음 대회까지 넘기기". */
 export const MONTH_INFO: Record<Month, { event: string; decision: string | null; tournament: TournamentId | null }> = {
-  3: { event: '신입생 입부', decision: '신입생 선택, 포지션 배치', tournament: null },
+  3: { event: '신입생 입부', decision: '신입생 선택', tournament: null },
   4: { event: '주말리그 개막', decision: '주전 확정', tournament: 'league' },
   5: { event: '주말리그', decision: null, tournament: 'league' },
   6: { event: '전국대회 예선', decision: '에이스 지정, 3학년의 마지막 여름 기용', tournament: 'qualifier' },
@@ -315,6 +315,15 @@ export const MONTH_INFO: Record<Month, { event: string; decision: string | null;
   12: { event: '시즌 결산', decision: null, tournament: null },
   1: { event: '겨울 훈련', decision: null, tournament: null },
   2: { event: '동계훈련', decision: '포지션 전향', tournament: null },
+}
+
+/** Whether our school is in this month's tournament (June needs the league, July the qualifier). */
+export function playsThisMonth(state: GameState): boolean {
+  const { month } = currentMonth(state)
+  const id = userSchool(state).id
+  if (month === 6) return Object.values(state.leagueQualified).some((ids) => ids.includes(id))
+  if (month === 7) return Object.values(state.qualifierFinalists).some((pair) => pair?.includes(id))
+  return MONTH_INFO[month].tournament !== null
 }
 
 /** Growth callback used when aging AI rosters at creation (starter growth, no focus). */

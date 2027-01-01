@@ -3,24 +3,32 @@
 // and the player list with filters.
 
 import { useState } from 'react'
-import { POSITION_LABEL, POSITION_SHORT } from '../../engine/constants.ts'
+import { POSITION_LABEL, POSITION_SHORT, SYSTEMS } from '../../engine/constants.ts'
 import { moveInOrder, planPlacement, setPitcherRole, staffRoles, type FieldTarget, type PitcherRole, type Placement } from '../../engine/lineupEdit.ts'
 import { isEligible, lineupFor, userSchool } from '../../engine/season.ts'
 import { FIELD_POSITIONS, type FieldPos, type Player, type Tactics } from '../../engine/types.ts'
-import { Chip, GradeBadge, PlayerRow, Sheet } from '../components/common.tsx'
+import { CardBadge, Chip, PlayerRow, Sheet } from '../components/common.tsx'
 import { useDrag, type DragApi } from '../components/drag.tsx'
 import { Icon } from '../components/Icon.tsx'
-import { betterPosition, gradeNow, seesAll } from '../format.ts'
+import { betterPosition, cardFor, seesAll } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
+import { featured } from '../players.ts'
 import { talentView } from '../../engine/discovery.ts'
 import { features } from '../unlocks.ts'
 
 /** Discovered talents by name; open leads as a plain "이상 징후 / 재능 추정" mark (never a name early). */
 function TalentChips({ p }: { p: Player }) {
   const { state } = useRun()
+  if (!SYSTEMS.observation) return null
   const leads = talentView(state.discovery, p).leads.filter((l) => !l.closed)
   return <>{leads.map((l, i) => <Chip key={i} tone={l.stage >= 3 ? 'primary' : 'warn'}>{l.stage >= 3 ? l.title : l.stageLabel}</Chip>)}</>
+}
+
+/** A better position the manager already knows of (orange in the lineup, a filter in the list). */
+function useBetter(): (p: Player) => boolean {
+  const g = useRun()
+  return (p) => SYSTEMS.observation && betterPosition(p, seesAll(g.state, g.save, p.id)) !== null
 }
 
 const SPOT: Record<FieldPos | 'P', [number, number]> = {
@@ -103,7 +111,7 @@ function Lineup() {
   const drag = useDrag(onDrop)
   const dropCls = (key: string) => (drag.over === key ? 'drop-over' : '')
   const dragCls = (id: string) => (drag.dragging === id ? 'is-dragging' : '')
-  const src = (p: Player) => drag.source(p.id, `${p.name} ${gradeNow(p)}`)
+  const src = (p: Player) => drag.source(p.id, `${p.name} ${cardFor(s, p).label}`)
 
   const tapOrder = (id: string) => {
     if (sel === null) return setSel(id)
@@ -119,7 +127,7 @@ function Lineup() {
   return (
     <>
       {toast && <div className="toast" role="status">{toast}</div>}
-      <p className="p faint">선수를 길게 눌러 끌어다 놓으면 자리·타순·투수 역할이 바뀐다. 누르면 선수 카드가 열린다.</p>
+      <p className="p faint">길게 눌러 끌면 자리와 타순이 바뀐다. 누르면 선수 카드가 열린다.</p>
       <section className="card stack">
         <div className="field" aria-label="수비 위치">
           <svg viewBox="0 0 100 90" preserveAspectRatio="none" aria-hidden>
@@ -137,10 +145,13 @@ function Lineup() {
         <div className={`spread ${dropCls('field:DH')}`} data-drop="field:DH" style={{ minHeight: 44 }}>
           <span className="muted">지명타자</span>
           {dh
-            ? <button type="button" className={`btn-text ${dragCls(dh.id)}`} onClick={() => open(dh.id)} {...src(dh)}>{dh.name} · {gradeNow(dh)}</button>
+            ? <button type="button" className={`btn-text ${dragCls(dh.id)}`} onClick={() => open(dh.id)} {...src(dh)}>{dh.name} · {cardFor(s, dh).label}</button>
             : <span className="faint">비어 있음</span>}
         </div>
-        <p className="p faint">주황색 테두리: 지금 볼 수 있는 포지션 중에 잠재력이 더 높은 곳이 있는 선수(잠긴 포지션은 관찰하거나 열어야 보인다). 벤치 선수를 수비 위치나 지명타자 칸에 놓으면 주전이 된다. 성장은 공식전에 실제로 나간 만큼 빨라진다. 다른 포지션에 놓으면 전향이라 한 번 더 묻는다.</p>
+        <p className="p faint">
+          {SYSTEMS.observation ? '주황색 테두리: 지금 볼 수 있는 포지션 중에 잠재력이 더 높은 곳이 있는 선수(잠긴 포지션은 관찰하거나 열어야 보인다). ' : ''}
+          벤치 선수를 끌어다 놓으면 주전이 된다. 공식전에 나간 만큼 빨리 큰다. 다른 포지션에 놓으면 전향이라 한 번 더 묻는다.
+        </p>
       </section>
 
       <section className="card stack">
@@ -152,20 +163,21 @@ function Lineup() {
         </div>
         <p className="p faint">{sel ? '바꿀 다른 선수를 누르세요.' : '끌어다 놓거나, 두 선수를 차례로 누르면 자리를 바꾼다.'}</p>
         <ol className="list-plain">
-          {lineup.batters.map((p, i) => (
-            <li key={p.id} data-drop={`order:${i}`} className={dropCls(`order:${i}`)}>
+          {lineup.batters.map((p, i) => {
+            const pressed = cardFor(s, p).reason === '부담'
+            return <li key={p.id} data-drop={`order:${i}`} className={dropCls(`order:${i}`)}>
               <button type="button" className={`row ${sel === p.id ? 'row--selected' : ''} ${dragCls(p.id)}`} onClick={() => tapOrder(p.id)} aria-pressed={sel === p.id} {...src(p)}>
                 <span className="hstack">
                   <span className="order__num">{i + 1}</span>
                   <span className="row__main">
                     <span className="row__name">{p.name}</span>
-                    <span className="row__sub">{POSITION_LABEL[p.position]}</span>
+                    <span className="row__sub">{POSITION_LABEL[p.position]}{pressed && <Chip tone="warn">부담</Chip>}</span>
                   </span>
                 </span>
-                {sel === p.id ? <Icon name="swap" /> : <GradeBadge grade={gradeNow(p)} size="sm" />}
+                {sel === p.id ? <Icon name="swap" /> : <CardBadge p={p} />}
               </button>
             </li>
-          ))}
+          })}
         </ol>
       </section>
 
@@ -179,7 +191,9 @@ function Lineup() {
         </section>
       )}
 
-      {feat.staff ? <Mound drag={drag} dropCls={dropCls} dragCls={dragCls} src={src} open={open} /> : <SimpleMound open={open} />}
+      {feat.staff
+        ? <Mound drag={drag} dropCls={dropCls} dragCls={dragCls} src={src} open={open} />
+        : <SimpleMound dropCls={dropCls} dragCls={dragCls} src={src} open={open} />}
 
       {feat.tactics && <TacticsCard staff={feat.staff} />}
 
@@ -195,17 +209,25 @@ function Lineup() {
   )
 }
 
-/** Before the first tournament: just who pitches. Roles open in June (unlocks.ts). */
-function SimpleMound({ open }: { open: (id: string) => void }) {
+/** Who starts, and who follows. Drop a pitcher on the first row to start him. */
+function SimpleMound({ dropCls, dragCls, src, open }: {
+  dropCls: (k: string) => string
+  dragCls: (id: string) => string
+  src: (p: Player) => ReturnType<DragApi['source']>
+  open: (id: string) => void
+}) {
   const { state: s } = useRun()
   const staff = staffRoles(s)
+  const row = (p: Player, starts: boolean) => (
+    <PlayerRow p={p} onClick={() => open(p.id)} className={dragCls(p.id)} attrs={src(p)}
+      sub={<>{starts && <Chip>선발</Chip>}{!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}</>} />
+  )
   return (
     <section className="card">
       <h2 className="h2">마운드</h2>
-      {[staff.ace, ...staff.setup, ...(staff.closer ? [staff.closer] : []), ...staff.pen].filter(Boolean).map((p, i) => (
-        <PlayerRow key={p!.id} p={p!} onClick={() => open(p!.id)} sub={i === 0 ? <Chip>선발</Chip> : undefined} />
-      ))}
-      <p className="p faint">가장 좋은 투수가 선발로 나서고, 나머지가 이어 던진다. 필승조·마무리는 첫 토너먼트(6월) 전에 정할 수 있게 된다.</p>
+      <div data-drop="mound:ace" className={dropCls('mound:ace')}>{row(staff.ace, true)}</div>
+      {[...staff.setup, ...(staff.closer ? [staff.closer] : []), ...staff.pen].map((p) => <div key={p.id} className="row-line">{row(p, false)}</div>)}
+      <p className="p faint">맨 위 칸에 놓은 투수가 선발이다. 나머지가 이어 던진다.</p>
     </section>
   )
 }
@@ -299,15 +321,16 @@ function TacticsCard({ staff }: { staff: boolean }) {
 function Spot({ p, pos, onClick, drop, extra = '', attrs }: {
   p: Player; pos: FieldPos | 'P'; onClick: () => void; drop: string; extra?: string; attrs?: ReturnType<DragApi['source']>
 }) {
-  const g = useRun()
-  const better = betterPosition(p, seesAll(g.state, g.save, p.id)) !== null
+  const { state } = useRun()
+  const better = useBetter()(p)
+  const c = cardFor(state, p)
   const [x, y] = SPOT[pos]
   return (
     <button type="button" className={`field__spot ${better ? 'field__spot--better' : ''} ${extra}`} style={{ left: `${x}%`, top: `${y}%` }} onClick={onClick}
       data-drop={drop} {...attrs}
-      aria-label={`${POSITION_LABEL[pos]} ${p.name} ${gradeNow(p)}${better ? ', 다른 포지션 잠재력이 더 높음' : ''}`}>
+      aria-label={`${POSITION_LABEL[pos]} ${p.name} ${c.label}${c.reason ? `, ${c.reason}` : ''}${better ? ', 다른 포지션 잠재력이 더 높음' : ''}`}>
       <span className="faint" style={{ fontSize: 11 }}>{POSITION_SHORT[pos]}</span>
-      <b>{p.name} {gradeNow(p)}</b>
+      <b>{p.name} {c.label}</b>
     </button>
   )
 }
@@ -322,20 +345,24 @@ function EmptySpot({ pos, drop, extra }: { pos: FieldPos; drop: string; extra: s
   )
 }
 
-type Filter = 'all' | 'pitch' | 'field' | 'convert'
-const FILTERS: [Filter, string][] = [['all', '전체'], ['pitch', '투수'], ['field', '야수'], ['convert', '전향 후보']]
+type Filter = 'all' | 'lead' | 'pitch' | 'field' | 'convert'
+const FILTERS: [Filter, string][] = [['all', '전체'], ['lead', '주연'], ['pitch', '투수'], ['field', '야수'], ['convert', '전향 후보']]
 
 function List() {
   const g = useRun()
   const nav = useNav()
   const s = g.state
   const [f, setF] = useState<Filter>('all')
-  const players = userSchool(s).players.filter((p) =>
-    f === 'all' ? true : f === 'pitch' ? p.position === 'P' : f === 'field' ? p.position !== 'P' : betterPosition(p, seesAll(s, g.save, p.id)) !== null)
+  const better = useBetter()
+  const leads = featured(s)
+  const show: Record<Filter, (p: Player) => boolean> = {
+    all: () => true, lead: (p) => leads.includes(p), pitch: (p) => p.position === 'P', field: (p) => p.position !== 'P', convert: better,
+  }
+  const players = userSchool(s).players.filter(show[f])
   return (
     <>
       <div className="filters" role="group" aria-label="필터">
-        {FILTERS.map(([k, label]) => (
+        {FILTERS.filter(([k]) => k !== 'convert' || SYSTEMS.observation).map(([k, label]) => (
           <button key={k} type="button" className={`btn-small ${f === k ? 'btn-small--on' : ''}`} aria-pressed={f === k} onClick={() => setF(k)}>{label}</button>
         ))}
       </div>
@@ -349,7 +376,7 @@ function List() {
               <PlayerRow key={p.id} p={p} onClick={() => nav.push({ kind: 'player', id: p.id })}
                 sub={<>
                   {p.adaptation && <Chip tone="warn">적응 중</Chip>}
-                  {betterPosition(p, seesAll(s, g.save, p.id)) && <Chip tone="warn">전향 후보</Chip>}
+                  {better(p) && <Chip tone="warn">전향 후보</Chip>}
                   {!isEligible(s, p) && <Chip tone="danger">출전 정지</Chip>}
                   <TalentChips p={p} />
                 </>} />

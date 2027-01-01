@@ -8,7 +8,7 @@ export interface Save {
   runId: string
   /** Player ids whose other-group position potentials were opened (§10 "광고 보고 열기"). */
   unlocked: string[]
-  /** Freshman candidates whose exact ceiling was previewed before joining (첫 시즌 개선 1번). */
+  /** Players whose exact ceiling 감독의 눈 opened. */
   previewed?: string[]
   state: GameState
 }
@@ -82,7 +82,7 @@ export function addHall(e: HallEntry): void {
   try { localStorage.setItem(HALL_KEY, JSON.stringify(list)) } catch { /* ignore */ }
 }
 
-/** Free "잠재력 미리 보기" used today (KST) on this device. */
+/** 감독의 눈 uses today (KST) on this device, free and ad. */
 export function previewsUsed(day: number): number {
   try {
     const v = JSON.parse(localStorage.getItem(PREVIEW_KEY) ?? 'null') as { day: number; n: number } | null

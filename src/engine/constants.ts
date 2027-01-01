@@ -250,12 +250,10 @@ export const SCOUT_INTEREST = [
 ] as const
 
 // ── §7.4 Transfers (v0.1 simple version) ────────────────────
-/** Freshman candidates before joining (첫 시즌 개선 1번). */
+/** Every ceiling (v2.3; freshmen first, 첫 시즌 개선 1번): a range until 감독의 눈 opens it (EYE). */
 export const FRESH_SCOUT = {
   /** The ceiling shows as this many grades with the true one inside (3 = e.g. "C~A"). */
   windowGrades: 3,
-  /** Free "잠재력 미리 보기" per device per KST day; after that the button is an ad. */
-  freePreviewsPerDay: 3,
 } as const
 
 /**
@@ -589,6 +587,8 @@ export interface LeadDef {
   position: FieldPos | 'P'
   /** Shown on the card in brackets. */
   trait: string
+  /** One line under the name. */
+  line: string
   personality: PersonalityId
   captain?: boolean
   /** Pitchers' card label (우완 / 좌완). Flavor only. */
@@ -609,35 +609,35 @@ export interface LeadDef {
  */
 export const LEADS = {
   baek: {
-    name: '백도현', schoolYear: 3, position: 'P', trait: '끈기', personality: 'hardWorker', captain: true, hand: '우완',
+    name: '백도현', schoolYear: 3, position: 'P', trait: '끈기', line: '3년째 이 마운드를 지켜 온 주장', personality: 'hardWorker', captain: true, hand: '우완',
     mental: 82, effort: 75, desire: 70,
     pitch: { velo: [48, 66], control: [58, 76], breaking: [52, 70], stamina: [60, 76] },
     bat: { contact: [30, 50], power: [32, 50], defense: [40, 52], speed: [34, 42], arm: [50, 62] },
     aptitude: {},
   },
   yu: {
-    name: '유건', schoolYear: 1, position: 'P', trait: '미개화', personality: 'genius', hand: '좌완', moody: true,
+    name: '유건', schoolYear: 1, position: 'P', trait: '미개화', line: '야구를 시작한 지 얼마 안 됐다. 공은 날마다 다르다', personality: 'genius', hand: '좌완', moody: true,
     mental: 63, effort: 90, desire: 45,
     pitch: { velo: [72, 94], control: [56, 86], breaking: [60, 88], stamina: [62, 84] },
     bat: { contact: [24, 42], power: [26, 44], defense: [30, 44], speed: [40, 50], arm: [66, 84] },
     aptitude: {},
   },
   nam: {
-    name: '남기훈', schoolYear: 2, position: 'CF', trait: '만년 벤치', personality: 'hardWorker', hand: '우완',
+    name: '남기훈', schoolYear: 2, position: 'CF', trait: '만년 벤치', line: '벤치에서 번트와 주루만 팠다', personality: 'hardWorker', hand: '우완',
     mental: 60, effort: 80, desire: 92,
     bat: { contact: [20, 40], power: [16, 30], defense: [40, 54], speed: [70, 80], arm: [30, 42] },
     pitch: { velo: [26, 36], control: [26, 36], breaking: [22, 32], stamina: [34, 46] },
     aptitude: {},
   },
   song: {
-    name: '송태오', schoolYear: 2, position: 'RF', trait: '구심점', personality: 'leader', hand: '우완',
+    name: '송태오', schoolYear: 2, position: 'RF', trait: '구심점', line: '어깨가 팀에서 제일 좋다. 다들 잘 따른다', personality: 'leader', hand: '우완',
     mental: 75, effort: 65, desire: 55,
     bat: { contact: [44, 58], power: [42, 56], defense: [78, 86], speed: [44, 52], arm: [80, 88] },
     pitch: { velo: [44, 58], control: [28, 40], breaking: [24, 36], stamina: [36, 48] },
     aptitude: { RF: 0.916, LF: 0.9, CF: 0.85, C: 1.084, SS: 0.78, '2B': 0.78, '3B': 0.78, '1B': 0.8 },
   },
   im: {
-    name: '임서율', schoolYear: 2, position: '1B', trait: '부담', personality: 'fragile', hand: '우완',
+    name: '임서율', schoolYear: 2, position: '1B', trait: '부담', line: '4번 자리에 서면 방망이가 무거워진다', personality: 'fragile', hand: '우완',
     mental: 45, effort: 60, desire: 50,
     bat: { contact: [75, 84], power: [76, 88], defense: [64, 72], speed: [48, 54], arm: [46, 54] },
     pitch: { velo: [34, 44], control: [30, 40], breaking: [26, 36], stamina: [36, 46] },

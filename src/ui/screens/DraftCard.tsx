@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
+import { SYSTEMS } from '../../engine/constants.ts'
 import { draftStory } from '../../engine/draft.ts'
 import { userSchool } from '../../engine/season.ts'
 import { TopBar } from '../components/common.tsx'
@@ -24,7 +25,7 @@ export function DraftCard({ playerId }: { playerId: string }) {
     )
   }
   const p = s.alumni.find((x) => x.id === playerId)
-  const story = draftStory(d, p, s.discovery)
+  const story = draftStory(d, p, SYSTEMS.observation ? s.discovery : undefined)
   const headline = d.pick !== null ? `${d.round}라운드 · 전체 ${d.pick}순위` : '미지명 · 대학 진학'
   // Only the day's own freshmen carry "12/16 신입생" (compared across players who started that day, §2).
   const date = d.runYear === 3 && !p?.transfer ? `${dateLabel(s.dateSeed)} 신입생` : `${dateLabel(s.dateSeed)} 부임 · ${d.runYear ?? ''}년차 드래프트`

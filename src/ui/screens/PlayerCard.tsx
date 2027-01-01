@@ -1,26 +1,28 @@
-// 선수 카드 (§10-5): current vs ceiling, ceiling by position, stat bars, growth graph and scenes
-// (the §9 clues), training direction, starter/ace, position change with its adaptation months.
+// 선수 카드 (§10-5, v2.3): who he is, this month's grade and the range of his ceiling (감독의 눈 opens it),
+// positions, stats, records, growth and scenes (the §9 clues), starter/ace, position change.
 
 import { setPitcherRole, staffRoles, type PitcherRole } from '../../engine/lineupEdit.ts'
 import { useState } from 'react'
 import { track } from '../../analytics/index.ts'
-import { POSITION_LABEL, STAT_LABEL, TRANSFER, FRESH_SCOUT } from '../../engine/constants.ts'
+import { monthAt } from '../../engine/calendar.ts'
+import { EYE, POSITION_LABEL, STAT_LABEL, SYSTEMS, TRANSFER } from '../../engine/constants.ts'
 import { adaptationMonths, recommendedFocus } from '../../engine/growth.ts'
 import { isLastSummer, monthsLeft } from '../../engine/career.ts'
+import { leadOf } from '../../engine/leads.ts'
 import { goalText, wantsTalk } from '../../engine/morale.ts'
 import { moraleLabel, moraleOf, PERSONALITIES } from '../../engine/personality.ts'
-import { currentGrade, potentialGrade, potentialsByPosition } from '../../engine/player.ts'
+import { currentGrade } from '../../engine/player.ts'
 import { canTalk, convertPlayer, currentMonth, isEligible, talkTo, transferOffers, userSchool } from '../../engine/season.ts'
 import { BAT_STATS, PITCH_STATS, type FieldPos, type Player, type Stat } from '../../engine/types.ts'
-import { Chip, Sheet, StatBar, TopBar } from '../components/common.tsx'
+import { Avatar, Chip, Sheet, StatBar, TopBar } from '../components/common.tsx'
 import { Icon } from '../components/Icon.tsx'
-import { ALL_POSITIONS, gradeNow, gradePot, openPositions } from '../format.ts'
+import { ALL_POSITIONS, cardFor, gradePot, positionGrade, seesAll, traitOf } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer, isOwn } from '../players.ts'
 import { TalentCard } from './TalentCard.tsx'
 import { features } from '../unlocks.ts'
-import { candidateWindow, isCandidate } from '../candidates.ts'
+import { ceilingOf, isCandidate } from '../candidates.ts'
 import { freshmanRumor, windowLabel } from '../../engine/freshScout.ts'
 import { kstDateSeed } from '../../engine/rng.ts'
 import { previewsUsed, spendPreview } from '../storage.ts'
@@ -54,16 +56,17 @@ export function PlayerCard({ id }: { id: string }) {
 
   const own = isOwn(s, p.id)
   const isOffer = transferOffers(s).some((o) => o.player.id === p.id)
-  const unlocked = g.save.unlocked.includes(p.id) || s.observation.revealed.includes(p.id)
-  const open = openPositions(p)
-  const pots = potentialsByPosition(p)
+  const unlocked = seesAll(s, g.save, p.id)
   const { month } = currentMonth(s)
   const pitcher = p.position === 'P'
   const stats: readonly Stat[] = pitcher ? PITCH_STATS : BAT_STATS
   const set = (k: Stat) => (pitcher ? p.pitch[k as keyof Player['pitch']] : p.bat[k as keyof Player['bat']])
-  const mineGrade = gradePot(p)
   const cand = isCandidate(s, p.id)
-  const win = cand ? candidateWindow(s, g.save, p) : null
+  const win = ceilingOf(s, g.save, p)
+  const card = cardFor(s, p)
+  const lead = leadOf(p)
+  const trait = traitOf(p)
+  const mineGrade = SYSTEMS.observation ? gradePot(p) : card.grade
 
   const unlock = () => {
     track('ad_button_click', { placement: isOffer ? 'transfer_other_positions' : 'locked_position' })
@@ -98,49 +101,66 @@ export function PlayerCard({ id }: { id: string }) {
 
   return (
     <main className="app app--bare stack-lg">
-      <TopBar title={p.name} onBack={nav.back} />
-      <div className="hstack" style={{ flexWrap: 'wrap' }}>
-        <Chip tone="plain">{p.schoolYear}학년</Chip>
-        <Chip tone="plain">{POSITION_LABEL[p.position]}</Chip>
-        {p.adaptation && <Chip tone="warn">{POSITION_LABEL[p.adaptation.to]} 적응 {p.adaptation.elapsed}/{p.adaptation.months}개월</Chip>}
-        {p.transfer && <Chip tone="plain">{p.transfer.from}에서 전학</Chip>}
-        {p.transfer && !isEligible(s, p) && <Chip tone="danger">출전 정지 {p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월</Chip>}
-        {own && monthsLeft(p, month) > 0 && <Chip tone={isLastSummer(month) ? 'warn' : 'plain'}>{isLastSummer(month) ? '마지막 여름 · ' : ''}드래프트까지 {monthsLeft(p, month)}개월</Chip>}
-        {pinned && <Chip>주전 고정</Chip>}
-        {own && <Chip tone="plain">{playLabel(p)}</Chip>}
-        {role && role !== 'pen' && <Chip>{ROLE_CHOICES.find(([r]) => r === role)![1]}</Chip>}
-      </div>
+      <TopBar title="선수 카드" onBack={nav.back} />
+      <section className="card stack">
+        <div className="who">
+          <Avatar p={p} size={64} />
+          <div>
+            <h2 className="who__name">{p.name}</h2>
+            <p className="p muted">{p.schoolYear}학년{lead?.captain ? ' · 주장' : ''} · {lead && pitcher ? `${lead.hand} ` : ''}{POSITION_LABEL[p.position]}{trait ? ` · [${trait}]` : ''}</p>
+            {lead && <p className="p faint">{lead.line}</p>}
+          </div>
+        </div>
+        <div className="hstack" style={{ flexWrap: 'wrap' }}>
+          {p.adaptation && <Chip tone="warn">{POSITION_LABEL[p.adaptation.to]} 적응 {p.adaptation.elapsed}/{p.adaptation.months}개월</Chip>}
+          {p.transfer && <Chip tone="plain">{p.transfer.from}에서 전학</Chip>}
+          {p.transfer && !isEligible(s, p) && <Chip tone="danger">출전 정지 {p.transfer.monthIndex + TRANSFER.ineligibleMonths - s.monthIndex}개월</Chip>}
+          {own && monthsLeft(p, month) > 0 && <Chip tone={isLastSummer(month) ? 'warn' : 'plain'}>{isLastSummer(month) ? '마지막 여름 · ' : ''}드래프트까지 {monthsLeft(p, month)}개월</Chip>}
+          {pinned && <Chip>주전 고정</Chip>}
+          {own && <Chip tone="plain">{playLabel(p)}</Chip>}
+          {role && role !== 'pen' && <Chip>{ROLE_CHOICES.find(([r]) => r === role)![1]}</Chip>}
+        </div>
 
-      <section className="big-grades">
-        <div className="big-grade"><div className="big-grade__label">현재</div><div className="big-grade__value">{gradeNow(p)}</div></div>
-        <div className="big-grade big-grade--pot"><div className="big-grade__label">최대 잠재력</div><div className={`big-grade__value ${win && !win.exact ? 'big-grade__value--range' : ''}`}>{win ? windowLabel(win) : mineGrade}</div></div>
+        <div className="big-grades">
+          <div className={`big-grade ${p.awakened ? 'big-grade--gold' : ''}`}>
+            <div className="big-grade__label">현재</div>
+            <div className="big-grade__value">{card.label}</div>
+            <span className="big-grade__note">{card.reason}</span>
+          </div>
+          <div className="big-grade big-grade--pot">
+            <div className="big-grade__label">최대 잠재력</div>
+            <div className={`big-grade__value ${win.exact ? '' : 'big-grade__value--range'}`}>{windowLabel(win)}</div>
+            <span className="big-grade__note">{win.exact ? '' : '이 안 어딘가'}</span>
+          </div>
+        </div>
+        {p.awakened && <p className="p" style={{ textAlign: 'center' }}>{monthAt(p.awakened.monthIndex).runYear}년차 {monthAt(p.awakened.monthIndex).month}월 각성 · {p.awakened.from} → {p.awakened.to}</p>}
+        {!win.exact && <EyeButton p={p} />}
       </section>
 
       {cand && <CandidateScout p={p} />}
 
       {!cand && <section className="card stack">
         <div className="spread">
-          <h2 className="h2">포지션별 잠재력</h2>
+          <h2 className="h2">{SYSTEMS.observation ? '포지션별 잠재력' : '포지션'}</h2>
           {own && <span className="faint">눌러서 전향 검토</span>}
         </div>
         <div className="pos-grid">
           {ALL_POSITIONS.map((pos) => {
-            const visible = pos === p.position || open.has(pos) || unlocked
-            const grade = potentialGrade(pots[pos])
-            const better = visible && pos !== p.position && gradeRank(grade) < gradeRank(mineGrade)
-            const cls = ['pos-cell', pos === p.position && 'pos-cell--current', target === pos && 'pos-cell--target', better && 'pos-cell--better', !visible && 'pos-cell--locked']
+            const grade = positionGrade(s, g.save, p, pos)
+            const better = grade !== null && pos !== p.position && gradeRank(grade) < gradeRank(mineGrade)
+            const cls = ['pos-cell', pos === p.position && 'pos-cell--current', target === pos && 'pos-cell--target', better && 'pos-cell--better', grade === null && 'pos-cell--locked']
               .filter(Boolean).join(' ')
             return (
-              <button key={pos} type="button" className={cls} disabled={!visible || !own || pos === p.position}
-                onClick={() => setTarget(target === pos ? null : pos)} aria-label={`${POSITION_LABEL[pos]} ${visible ? grade : '잠김'}`}>
+              <button key={pos} type="button" className={cls} disabled={(SYSTEMS.observation && grade === null) || !own || pos === p.position}
+                onClick={() => setTarget(target === pos ? null : pos)} aria-label={`${POSITION_LABEL[pos]} ${grade ?? '모름'}`}>
                 <span className="pos-cell__label">{POSITION_LABEL[pos]}</span>
-                <span className="pos-cell__grade">{visible ? grade : <Icon name="lock" size={18} />}</span>
+                <span className="pos-cell__grade">{grade ?? (SYSTEMS.observation ? <Icon name="lock" size={18} /> : '?')}</span>
               </button>
             )
           })}
         </div>
-        {!unlocked && ALL_POSITIONS.some((pos) => pos !== p.position && !open.has(pos)) && (
-          <button type="button" className="btn-small" onClick={unlock}>다른 포지션 잠재력 보기 · 광고</button>
+        {!unlocked && (SYSTEMS.observation || isOffer) && ALL_POSITIONS.some((pos) => positionGrade(s, g.save, p, pos) === null) && (
+          <button type="button" className="btn-small" onClick={unlock}>{SYSTEMS.observation ? '다른 포지션 잠재력 보기' : '다른 포지션 등급 보기'} · 광고</button>
         )}
         {target && own && (
           <p className="callout p">
@@ -153,22 +173,22 @@ export function PlayerCard({ id }: { id: string }) {
 
       <section className="card stack">
         <h2 className="h2">능력치</h2>
-        <p className="p faint">{cand ? '진한 막대는 지금. 능력치마다 클 수 있는 끝은 입부하면 보인다.' : '진한 막대는 지금, 연한 막대는 이 능력치가 클 수 있는 끝.'}</p>
+        <p className="p faint">{win.exact ? '진한 막대는 지금, 연한 막대는 이 능력치가 클 수 있는 끝.' : '진한 막대는 지금. 끝은 감독의 눈으로 보인다.'}</p>
         {stats.map((k) => {
           const v = set(k)
-          return <StatBar key={k} label={STAT_LABEL[k]} cur={v.cur} cap={cand ? 0 : v.cap} grade={currentGrade(v.cur)} />
+          return <StatBar key={k} label={STAT_LABEL[k]} cur={v.cur} cap={win.exact ? v.cap : 0} grade={currentGrade(v.cur)} />
         })}
       </section>
 
       {(own || p.stats) && <RecordCard p={p} />}
 
-      <PersonCard p={p} own={own} />
+      {SYSTEMS.morale && <PersonCard p={p} own={own} />}
 
-      <TalentCard p={p} own={own} />
+      {SYSTEMS.observation && <TalentCard p={p} own={own} />}
 
       {own && <GrowthCard p={p} />}
 
-      {own && (
+      {own && SYSTEMS.training && (
         <section className="card stack">
           <div className="spread">
             <h2 className="h2">훈련 방향</h2>
@@ -216,10 +236,10 @@ export function PlayerCard({ id }: { id: string }) {
             </div>
           )}
           <p className="p faint">
-            {!feat.staff ? '' : pitcher
+            {!feat.staff ? '공식전에 실제로 나간 만큼 빨리 큰다.' : pitcher
               ? '필승조는 7회부터 접전에 두 이닝씩, 마무리는 9회 이후 1~3점 차로 앞설 때 나온다. 선수단 탭 마운드 칸에서 끌어다 놓아도 된다.'
               : '대타는 벤치에 있을 때만, 공식전 7회 이후 접전에서 약한 타자 대신 한 번 나간다. 지정하지 않으면 클러치로 밝혀진 벤치 선수가 맡는다.'}
-            {feat.staff ? ' ' : ''}성장은 공식전에 실제로 나간 만큼 빨라진다(거의 못 나가면 0.8배, 꾸준히 나가면 1배). 경기가 없는 달은 직전 대회의 출전을 따른다.
+            {feat.staff ? ' 성장은 공식전에 실제로 나간 만큼 빨라진다(거의 못 나가면 0.8배, 꾸준히 나가면 1배). 경기가 없는 달은 직전 대회의 출전을 따른다.' : ''}
           </p>
         </section>
       )}
@@ -281,7 +301,7 @@ function PersonCard({ p, own }: { p: Player; own: boolean }) {
     </section>
   )
 }
-const gradeRank = (g: string) => 'SABCDEF'.indexOf(g)
+const gradeRank = (g: string) => 'SABCDEF'.indexOf(g[0])
 
 function GrowthCard({ p }: { p: Player }) {
   const { state: s } = useRun()
@@ -294,7 +314,8 @@ function GrowthCard({ p }: { p: Player }) {
       </section>
     )
   }
-  const peers = userSchool(s).players.filter((q) => q.id !== p.id && q.schoolYear === p.schoolYear && gradePot(q) === gradePot(p) && q.career.monthlyGain.length > 0)
+  // Same year only: saying "same ceiling" would give the ceiling away.
+  const peers = userSchool(s).players.filter((q) => q.id !== p.id && q.schoolYear === p.schoolYear && q.career.monthlyGain.length > 0)
   const peerAvg = peers.length
     ? peers.reduce((a, q) => a + avg(q.career.monthlyGain.slice(-gains.length)), 0) / peers.length
     : null
@@ -304,7 +325,7 @@ function GrowthCard({ p }: { p: Player }) {
     <section className="card stack">
       <div className="spread">
         <h2 className="h2">월간 성장</h2>
-        {peerAvg !== null && <span className="faint">점선: 같은 학년·잠재력 {peers.length}명 평균</span>}
+        {peerAvg !== null && <span className="faint">점선: {p.schoolYear}학년 {peers.length}명 평균</span>}
       </div>
       <div className="bars" role="img" aria-label="최근 월별 성장폭">
         {Array.from({ length: 12 }, (_, i) => {
@@ -325,27 +346,32 @@ function GrowthCard({ p }: { p: Player }) {
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 
-/** Before joining: the coach's line, and the free/ad preview that shows the exact ceiling. */
-function CandidateScout({ p }: { p: Player }) {
+/** 감독의 눈: opens one player's exact ceiling. Free a few times a day, then an ad, then it rests (EYE). */
+function EyeButton({ p }: { p: Player }) {
   const g = useRun()
   const [day] = useState(() => kstDateSeed(new Date()))
-  const [used, setUsed] = useState(() => previewsUsed(day))
-  const w = candidateWindow(g.state, g.save, p)
-  const free = Math.max(0, FRESH_SCOUT.freePreviewsPerDay - used)
-  const preview = () => {
-    if (free > 0) { spendPreview(day); setUsed(used + 1) } else track('ad_button_click', { placement: 'potential_preview' })
-    g.act((_st, save) => { save.previewed = [...(save.previewed ?? []), p.id] })
+  const used = previewsUsed(day)
+  const free = Math.max(0, EYE.freePerDay - used)
+  if (used >= EYE.maxPerDay) return <p className="p faint" style={{ textAlign: 'center' }}>감독의 눈은 오늘은 여기까지.</p>
+  const look = () => {
+    spendPreview(day)
+    if (free === 0) track('ad_button_click', { placement: 'potential_preview' })
+    g.act((_st, save) => { save.previewed = [...(save.previewed ?? []), p.id] }, 'eye')
   }
+  return (
+    <button type="button" className="btn-secondary" onClick={look}>
+      감독의 눈으로 보기 · {free > 0 ? `오늘 무료 ${free}회` : '광고'}
+    </button>
+  )
+}
+
+/** Before joining: what his middle-school coach says. */
+function CandidateScout({ p }: { p: Player }) {
   return (
     <section className="card stack">
       <h2 className="h2">입부 전</h2>
       <p className="scene">{freshmanRumor(p)}</p>
-      <p className="p faint">중학교 감독의 말은 대체로 맞지만 늘 맞지는 않는다. 클 수 있는 끝은 관찰할 때마다 한 등급씩 좁아지고, 입부하면 정확히 보인다.</p>
-      {!w.exact && (
-        <button type="button" className="btn-small" onClick={preview}>
-          {free > 0 ? `잠재력 미리 보기 · 오늘 무료 ${free}회` : '잠재력 미리 보기 · 광고'}
-        </button>
-      )}
+      <p className="p faint">중학교 감독의 말은 대체로 맞지만 늘 맞지는 않는다.</p>
     </section>
   )
 }

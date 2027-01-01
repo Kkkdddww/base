@@ -10,7 +10,7 @@ import { dateLabel } from './format.ts'
 import { GameCtx, type GameApi } from './gameContext.ts'
 import { addHall, canonical, readSave, writeSave, type Save } from './storage.ts'
 
-/** Ignore "다음 달로" taps this soon after a month was played (double-tap guard). */
+/** Ignore "이번 달 진행" taps this soon after a month was played (double-tap guard). */
 const ADVANCE_COOLDOWN_MS = 600
 
 function randomSeed(): number {
@@ -91,7 +91,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       persist() // saved before the next month is played (§2)
       const next = monthAt(live.current!.state.monthIndex).month
       const st = live.current!.state
-      if (!skip || st.freshmanCandidates || st.transferOffers || MONTH_INFO[next].tournament || report.draft.length > 0) break
+      // A skip stops for anything worth a look: a tournament, a choice, the draft, a card that turned gold.
+      if (!skip || st.freshmanCandidates || st.transferOffers || MONTH_INFO[next].tournament || report.draft.length > 0 || report.awakenings?.length) break
     }
     setLastReports(out)
     persist()

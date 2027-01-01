@@ -53,7 +53,7 @@ export function RecordCard({ p }: { p: Player }) {
     return (
       <section className="card stack">
         <h2 className="h2">기록</h2>
-        <p className="p faint">아직 공식전 기록이 없다. 대회와 라이벌 정기전 기록이 쌓인다.</p>
+        <p className="p faint">아직 공식전 기록이 없다. 첫 대회부터 쌓인다.</p>
       </section>
     )
   }

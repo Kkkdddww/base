@@ -155,8 +155,10 @@ export function draftStory(pick: DraftPick, p?: Player, book?: DiscoveryBook): s
     if (c.monthsStarter > 0) parts.push(`주전 ${c.monthsStarter}개월`)
     if (parts.length) games = parts.join(' · ')
   }
-  // Third line: a talent the manager found, else the last summer, else the numbers.
-  const talent = p && book ? talentStory(pick, p, book) : null
+  // Third line: a talent the manager found, else his awakening, else the last summer, else the numbers.
+  const talent = (p && book ? talentStory(pick, p, book) : null) ?? (p?.awakened
+    ? `${schoolMonth(pick, p.awakened.monthIndex)} 각성, 카드가 ${p.awakened.from}에서 ${p.awakened.to}로 바뀌었다`
+    : null)
   const summer = pick.lastSummer && p?.career.lastSummer !== undefined
     ? `마지막 여름 ${pick.lastSummer}, ${p.career.lastSummer ? '주전으로 뛰었다' : '벤치에서 지켜봤다'}`
     : null
@@ -168,6 +170,13 @@ export function draftStory(pick: DraftPick, p?: Player, book?: DiscoveryBook): s
   return [entry, path, games, result]
 }
 
+/** "2학년 5월": a run month in the player's own school years (the draft year is his 3rd). */
+function schoolMonth(pick: DraftPick, monthIndex: number): string {
+  const { runYear, month } = monthAt(monthIndex)
+  const sy = 3 - ((pick.runYear ?? runYear) - runYear)
+  return sy >= 1 ? `${sy}학년 ${month}월` : `${month}월`
+}
+
 /** The card line for the most advanced talent the manager found (stage 3+), or null. */
 export function talentStory(pick: DraftPick, p: Player, book: DiscoveryBook): string | null {
   const leads = (book[p.id]?.leads ?? []).filter((l) => l.talent >= 0 && l.stage >= 3 && p.talents?.[l.talent])
@@ -176,12 +185,7 @@ export function talentStory(pick: DraftPick, p: Player, book: DiscoveryBook): st
   leads.sort((a, b) => b.stage - a.stage || level(b.talent) - level(a.talent) || (a.foundAt ?? 99) - (b.foundAt ?? 99))
   const lead = leads[0]
   const t = p.talents![lead.talent]
-  // School year at a run month: the draft year is the player's 3rd year.
-  const when = (n: number) => {
-    const { runYear, month } = monthAt(n)
-    const sy = 3 - ((pick.runYear ?? runYear) - runYear)
-    return sy >= 1 ? `${sy}학년 ${month}월` : `${month}월`
-  }
+  const when = (n: number) => schoolMonth(pick, n)
   const parts = [`${lead.foundAt !== undefined ? `${when(lead.foundAt)} ` : ''}${TALENTS[t.id].name} 발견`]
   if (lead.stage >= 4 && lead.provenAt !== undefined) parts.push(`${when(lead.provenAt)} 실전 검증`)
   if (t.level >= 2) parts.push(`숙련 ${t.level}단계`)

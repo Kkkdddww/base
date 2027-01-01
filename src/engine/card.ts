@@ -58,7 +58,8 @@ export function shownCard(p: Player, c: CardContext, real = currentOverall(p)): 
   const value = shownValue(p, real, c)
   const cond = conditionOf(p) - 1
   const press = pressureOf(p, c)
-  const reason: ShakeReason | null = press <= -CARD.noteFrom && press <= cond ? '부담'
+  // 부담 is named first: unlike a bad day, the manager can do something about it (the batting order).
+  const reason: ShakeReason | null = press <= -CARD.noteFrom && press + cond < 0 ? '부담'
     : cond <= -CARD.noteFrom ? '컨디션 ↓' : cond >= CARD.noteFrom ? '컨디션 ↑' : null
   return { value, grade: currentGrade(value), label: gradeLabel(value), reason }
 }

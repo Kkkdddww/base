@@ -1,23 +1,18 @@
-// 신입생 선택 (§4.7, 첫 시즌 개선 1번): 12 candidates, pick 7. The current grade is plain; the
-// ceiling shows only as a window of grades until they join. Looks, previews, the middle-school
-// coach and the personality narrow it down. Joining day shows where each one really stood.
+// 신입생 선택 (§4.7, v2.3): 12 candidates, pick 7. The current grade is plain; the ceiling shows only as
+// a window of grades, before and after they join. 감독의 눈, the middle-school coach and the personality help.
 
 import { useState } from 'react'
-import { POSITION_LABEL, STARTING_ROSTER } from '../../engine/constants.ts'
-import { freshmanRumor, windowLabel, type PotentialWindow } from '../../engine/freshScout.ts'
+import { POSITION_LABEL, STARTING_ROSTER, SYSTEMS } from '../../engine/constants.ts'
+import { freshmanRumor, type PotentialWindow } from '../../engine/freshScout.ts'
 import { PERSONALITIES } from '../../engine/personality.ts'
 import { chooseFreshmen, currentMonth, userSchool } from '../../engine/season.ts'
-import { GradeBadge, TopBar } from '../components/common.tsx'
-import { candidateWindow } from '../candidates.ts'
+import { GradeBadge, RangeBadge, TopBar } from '../components/common.tsx'
+import { ceilingOf } from '../candidates.ts'
 import { gradeNow, gradePot } from '../format.ts'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 
 const ORDER = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH']
-
-export function RangeBadge({ w }: { w: PotentialWindow }) {
-  return <span className={`grade grade--pot grade--sm ${w.exact ? '' : 'grade--range'}`}>{windowLabel(w)}</span>
-}
 
 export function Freshmen() {
   const g = useRun()
@@ -44,17 +39,19 @@ export function Freshmen() {
     setPicked((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : xs.length < need ? [...xs, id] : xs))
 
   const confirm = () => {
-    const snap = cands.filter((p) => picked.includes(p.id)).map((p) => ({ id: p.id, w: candidateWindow(s, g.save, p) }))
+    const snap = cands.filter((p) => picked.includes(p.id)).map((p) => ({ id: p.id, w: ceilingOf(s, g.save, p) }))
     g.act((st) => chooseFreshmen(st, picked), 'freshmen')
-    setJoined(snap)
+    // v2.3 keeps the ceilings a range after they join, so there is nothing to unveil.
+    if (SYSTEMS.observation) setJoined(snap)
+    else nav.back()
   }
 
   return (
     <main className="app app--bare stack">
       <TopBar title={`${runYear}년차 신입생`} onBack={nav.back} />
       <p className="p muted">
-        입부를 원하는 후보 {cands.length}명 중 {need}명을 받는다. 클 수 있는 끝(파란색)은 아직 범위로만 보인다.
-        선수 카드에서 관찰하면 범위가 좁아지고, 입부하면 정확히 보인다.
+        후보 {cands.length}명 중 {need}명을 받는다. 파란색은 클 수 있는 끝, 아직 범위로만 보인다.
+        자세히를 누르면 감독의 눈으로 한 명씩 정확히 볼 수 있다.
       </p>
       {runYear > 1 && s.reputation >= 0.3 && (
         <p className="callout p">작년 성적이 알려져 지원자 수준이 높아졌다.</p>
@@ -73,7 +70,7 @@ export function Freshmen() {
                 <span className="grade-pair">
                   <GradeBadge grade={gradeNow(p)} size="sm" />
                   <span className="grade-pair__arrow" aria-hidden>›</span>
-                  <RangeBadge w={candidateWindow(s, g.save, p)} />
+                  <RangeBadge w={ceilingOf(s, g.save, p)} />
                 </span>
               </button>
               <button type="button" className="btn-small" style={{ whiteSpace: 'nowrap' }} onClick={() => nav.push({ kind: 'player', id: p.id })}>자세히</button>

@@ -1,14 +1,14 @@
 // 월간 결산: what this month (or the skipped months) did. Games and the national average in
-// tournament months, the player of the month, training results, what was found, what comes next.
+// tournament months, the player of the month, who grew most, the month's scenes, what comes next.
 
-import { STAT_LABEL } from '../../engine/constants.ts'
+import { STAT_LABEL, SYSTEMS } from '../../engine/constants.ts'
 import { currentGrade } from '../../engine/player.ts'
 import { TRAINING_NAME } from '../../engine/mastery.ts'
 import { currentMonth, MONTH_INFO, userSchool, type MonthSummary } from '../../engine/season.ts'
 import { battingRates, era, innings, rate3, type StatLine, type TeamTotals } from '../../engine/stats.ts'
 import { combine, reportTitle } from '../report.ts'
 import type { Player, Stat } from '../../engine/types.ts'
-import { Chip, TopBar } from '../components/common.tsx'
+import { Avatar, Chip, TopBar } from '../components/common.tsx'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer } from '../players.ts'
@@ -73,6 +73,9 @@ export function MonthReportPage() {
   const next = MONTH_INFO[month]
   const goalsMet = reports.flatMap((r) => r.goalsMet ?? [])
   const growthLine = strengthLine(c.first?.strengthBefore, c.last?.strengthAfter)
+  const growers = SYSTEMS.training ? c.growth : c.growth.slice(0, 3)
+  const found = SYSTEMS.observation ? reports.flatMap((r) => r.discoveries) : []
+  const scenes = reports.flatMap((r) => r.clues).slice(-4)
 
   return (
     <main className="app app--bare stack-lg">
@@ -116,13 +119,16 @@ export function MonthReportPage() {
 
       {(mvp || grower) && (
         <section className="card stack">
-          <span className="eyebrow">{mvp ? '이달의 선수' : '이달 가장 많이 큰 선수'}</span>
+          <span className="eyebrow">이번 달의 한 사람</span>
           {mvp && best ? (
             <>
               <button type="button" className="row" onClick={() => nav.push({ kind: 'player', id: mvp.id })}>
-                <span className="row__main">
-                  <span className="row__name">{tag(mvp)}{mvp.name}</span>
-                  <span className="row__sub">{mvp.schoolYear}학년 · {best.kind === 'pitch' ? '투수' : '타자'}</span>
+                <span className="row__who">
+                  <Avatar p={mvp} />
+                  <span className="row__main">
+                    <span className="row__name">{tag(mvp)}{mvp.name}</span>
+                    <span className="row__sub">{mvp.schoolYear}학년 · {best.kind === 'pitch' ? '투수' : '타자'}</span>
+                  </span>
                 </span>
                 <span className="kpi__value">{best.kind === 'pitch' ? era(best.line.er, best.line.outs).toFixed(2) : rate3(battingRates(best.line).avg)}</span>
               </button>
@@ -132,19 +138,22 @@ export function MonthReportPage() {
             </>
           ) : grower && (
             <button type="button" className="row" onClick={() => nav.push({ kind: 'player', id: grower.id })}>
-              <span className="row__main">
-                <span className="row__name">{tag(grower)}{grower.name}</span>
-                <span className="row__sub">{grower.schoolYear}학년 · 능력치 합 +{c.growth[0].gain.toFixed(1)}</span>
+              <span className="row__who">
+                <Avatar p={grower} />
+                <span className="row__main">
+                  <span className="row__name">{tag(grower)}{grower.name}</span>
+                  <span className="row__sub">{grower.schoolYear}학년 · 이번 달 가장 많이 컸다</span>
+                </span>
               </span>
             </button>
           )}
         </section>
       )}
 
-      {c.growth.length > 0 && (
+      {growers.length > 0 && (
         <section className="card stack">
-          <h2 className="h2">훈련 성과</h2>
-          {c.growth.map((x) => {
+          <h2 className="h2">{SYSTEMS.training ? '훈련 성과' : '많이 큰 선수'}</h2>
+          {growers.map((x) => {
             const p = player(x.id)
             if (!p) return null
             const top = (Object.entries(x.stats) as [Stat, number][]).sort((a, b) => b[1] - a[1]).slice(0, 2)
@@ -153,21 +162,21 @@ export function MonthReportPage() {
               <button key={x.id} type="button" className="row" onClick={() => nav.push({ kind: 'player', id: x.id })}>
                 <span className="row__main">
                   <span className="row__name">{p.name}</span>
-                  <span className="row__sub">{how} · {top.map(([k, v]) => `${STAT_LABEL[k]} +${v.toFixed(1)}`).join(' · ')}</span>
+                  <span className="row__sub">{SYSTEMS.training ? `${how} · ` : ''}{top.map(([k, v]) => `${STAT_LABEL[k]} +${v.toFixed(1)}`).join(' · ')}</span>
                 </span>
                 <span className="kpi__value" style={{ fontSize: 17 }}>+{x.gain.toFixed(1)}</span>
               </button>
             )
           })}
-          <p className="p faint">이번 달 능력치 합이 가장 많이 오른 선수들. 같은 훈련을 해도 선수마다 크는 폭이 다르다. 선수 카드의 월간 성장에서 같은 학년·잠재력 동기와 비교해 볼 수 있다.</p>
+          <p className="p faint">오른쪽은 능력치 합이 오른 폭. 같은 훈련을 해도 선수마다 크는 폭이 다르다.</p>
         </section>
       )}
 
-      {(reports.some((r) => r.discoveries.length > 0 || r.clues.length > 0)) && (
+      {found.length + scenes.length > 0 && (
         <section className="card stack">
-          <h2 className="h2">발견과 단서</h2>
-          {reports.flatMap((r) => r.discoveries).map((h, i) => <p key={`d${i}`} className="report-line">{h}</p>)}
-          {reports.flatMap((r) => r.clues).slice(-4).map((cl, i) => <p key={`c${i}`} className="scene">{cl.text}</p>)}
+          <h2 className="h2">{SYSTEMS.observation ? '발견과 단서' : '이번 달 장면'}</h2>
+          {found.map((h, i) => <p key={`d${i}`} className="report-line">{h}</p>)}
+          {scenes.map((cl, i) => <p key={`c${i}`} className="scene">{cl.text}</p>)}
         </section>
       )}
 
@@ -219,12 +228,12 @@ function Performance({ team, national }: { team: TeamTotals; national: TeamTotal
   const notes: string[] = []
   const ops = us.ops - all.ops
   if (ops >= 0.04) notes.push('타선은 전국 평균보다 잘 쳤다.')
-  else if (ops <= -0.04) notes.push('타선이 전국 평균에 못 미쳤다. 타순이나 타격 훈련을 볼 때다.')
+  else if (ops <= -0.04) notes.push('타선이 전국 평균에 못 미쳤다. 타순을 볼 때다.')
   const ra = per(team, 'runsAllowed') - per(national, 'runsAllowed')
   if (ra <= -0.7) notes.push('마운드가 평균보다 점수를 덜 내줬다.')
-  else if (ra >= 0.7) notes.push(`평균보다 경기당 ${ra.toFixed(1)}점을 더 내줬다. 선발·필승조 운용을 다시 볼 만하다.`)
+  else if (ra >= 0.7) notes.push(`평균보다 경기당 ${ra.toFixed(1)}점을 더 내줬다. 선발을 다시 볼 만하다.`)
   const err = per(team, 'errors') - per(national, 'errors')
-  if (err >= 0.5) notes.push('실책이 평균보다 많았다. 수비 좋은 선수를 세우거나 수비 훈련을 고려하자.')
+  if (err >= 0.5) notes.push('실책이 평균보다 많았다. 수비 좋은 선수를 세워 보자.')
   if (team.games <= 3) notes.push(`${team.games}경기뿐이라 운이 크게 섞인 숫자다.`)
   return (
     <section className="card stack">

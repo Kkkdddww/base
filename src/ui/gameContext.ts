@@ -8,7 +8,7 @@ import type { LoadResult, Save } from './storage.ts'
 export interface GameApi {
   save: Save | null
   state: GameState | null
-  /** Reports produced by the last "다음 달로" / skip, oldest first. */
+  /** Reports produced by the last "이번 달 진행" / skip, oldest first. */
   lastReports: MonthReport[]
   saveFailed: boolean
   load: () => LoadResult

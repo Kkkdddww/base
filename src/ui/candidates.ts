@@ -1,4 +1,4 @@
-// Freshman candidates before joining (첫 시즌 개선 1번): what this manager knows of their ceiling.
+// What this manager knows of a player's ceiling (v2.3): a range of grades until 감독의 눈 opens it.
 
 import { potentialWindow, type PotentialWindow } from '../engine/freshScout.ts'
 import type { GameState } from '../engine/season.ts'
@@ -7,7 +7,8 @@ import type { Save } from './storage.ts'
 
 export const isCandidate = (s: GameState, id: string) => !!s.freshmanCandidates?.some((p) => p.id === id)
 
-/** One manual look narrows the window by one grade; a preview shows the grade. */
-export function candidateWindow(s: GameState, save: Save, p: Player): PotentialWindow {
-  return potentialWindow(p, save.previewed?.includes(p.id) ? 99 : s.observation.looks[p.id] ?? 0)
+/** Exact after 감독의 눈, and for graduates. Each look (관찰, when that system is on) drops one wrong end. */
+export function ceilingOf(s: GameState, save: Save, p: Player): PotentialWindow {
+  const open = save.previewed?.includes(p.id) || s.alumni.some((x) => x.id === p.id)
+  return potentialWindow(p, open ? 99 : s.observation.looks[p.id] ?? 0)
 }
