@@ -578,7 +578,10 @@ export const AWAKEN = {
 } as const
 
 /** 감독의 눈: opens one player's ceiling. Free uses, then ads, per device and KST day. */
-export const EYE = { freePerDay: 3, maxPerDay: 5 } as const
+export const EYE = { freePerDay: 3, maxPerDay: 5, gaugeFull: 3 } as const
+
+/** What the 3-minute tutorial leaves in the first run: 명예점수, 눈 게이지, and 백도현 one push closer to 각성. */
+export const TUTORIAL = { honor: 50, eye: 1, desire: 10 } as const
 
 type Span = readonly [start: number, cap: number]
 export interface LeadDef {

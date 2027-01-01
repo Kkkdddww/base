@@ -1,7 +1,7 @@
 // Small shared pieces: top bar, grade badges, stat bars, sheets, player rows, the card that turns over.
 
 import { useEffect, useRef, type HTMLAttributes, type ReactNode } from 'react'
-import { POSITION_LABEL } from '../../engine/constants.ts'
+import { EYE, POSITION_LABEL } from '../../engine/constants.ts'
 import { windowLabel, type PotentialWindow } from '../../engine/freshScout.ts'
 import { leadOf } from '../../engine/leads.ts'
 import type { Grade, Player } from '../../engine/types.ts'
@@ -89,6 +89,33 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 
 export interface CardFace { label: string; grade: string }
 
+/** One big card. `turned` shows the back, turning over once (0.6s) as it gets there. */
+export function FlipCard({ name, front, back, gold = false, turned = true }: {
+  name: string; front: CardFace; back?: CardFace; gold?: boolean; turned?: boolean
+}) {
+  const face = (f: CardFace, side: 'front' | 'back') => (
+    <span className={`flip__face flip__face--${side} ${side === 'back' && gold ? 'flip__face--gold' : ''}`}>
+      <span className="flip__label">{f.label}</span>
+      <span className="flip__grade">{f.grade}</span>
+      <span className="flip__name">{name}</span>
+    </span>
+  )
+  return (
+    <div className="flip" aria-hidden>
+      <div className={`flip__card ${turned ? 'flip__card--turned' : ''}`}>{face(front, 'front')}{back && face(back, 'back')}</div>
+    </div>
+  )
+}
+
+/** 눈 게이지: three eyes on the top line; full ones open one free 감독의 눈. */
+export function EyeGauge({ n }: { n: number }) {
+  return (
+    <span className="eyes" role="img" aria-label={`눈 게이지 ${n}/${EYE.gaugeFull}`}>
+      {Array.from({ length: EYE.gaugeFull }, (_, i) => <span key={i} className={i < n ? 'eyes__on' : ''}><Icon name="eye" size={18} /></span>)}
+    </span>
+  )
+}
+
 /** A full-screen moment: the card turns over once (0.6s), then one line and one button. */
 export function Moment({ p, front, back, gold = false, headline, action, onClose, children }: {
   p: Pick<Player, 'id' | 'name'>; front: CardFace; back: CardFace; gold?: boolean
@@ -96,16 +123,9 @@ export function Moment({ p, front, back, gold = false, headline, action, onClose
 }) {
   const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { btn.current?.focus({ preventScroll: true }) }, [])
-  const face = (f: CardFace, side: 'front' | 'back') => (
-    <span className={`flip__face flip__face--${side} ${side === 'back' && gold ? 'flip__face--gold' : ''}`}>
-      <span className="flip__label">{f.label}</span>
-      <span className="flip__grade">{f.grade}</span>
-      <span className="flip__name">{p.name}</span>
-    </span>
-  )
   return (
     <div className="moment" role="dialog" aria-modal="true" aria-label={`${p.name}. ${headline} ${front.grade}에서 ${back.grade}로`}>
-      <div className="flip" aria-hidden><div className="flip__card">{face(front, 'front')}{face(back, 'back')}</div></div>
+      <FlipCard name={p.name} front={front} back={back} gold={gold} />
       <p className="moment__headline">{headline}</p>
       {children}
       <button ref={btn} type="button" className="btn-primary" onClick={onClose}>{action}</button>

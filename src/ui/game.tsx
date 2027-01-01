@@ -5,7 +5,9 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { reportEvents, tracker, track, type DecisionType } from '../analytics/index.ts'
 import { monthAt } from '../engine/calendar.ts'
 import { kstDateSeed } from '../engine/rng.ts'
-import { advanceMonth, MONTH_INFO, newGame, SAVE_VERSION, userSchool, type GameState, type MonthReport } from '../engine/season.ts'
+import {
+  advanceMonth, afterTutorial, MONTH_INFO, newGame, SAVE_VERSION, userSchool, type GameState, type MonthReport,
+} from '../engine/season.ts'
 import { dateLabel } from './format.ts'
 import { GameCtx, type GameApi } from './gameContext.ts'
 import { addHall, canonical, readSave, writeSave, type Save } from './storage.ts'
@@ -38,10 +40,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(() => readSave(), [])
 
-  const start = useCallback(() => {
+  const start = useCallback((first = false) => {
     const dateSeed = kstDateSeed(new Date())
     const runId = tracker.newRun()
-    live.current = { version: SAVE_VERSION, runId, unlocked: [], state: newGame(dateSeed, randomSeed()) }
+    const state = newGame(dateSeed, randomSeed())
+    if (first) afterTutorial(state)
+    live.current = { version: SAVE_VERSION, runId, unlocked: [], ...(first ? { first } : {}), state }
     setLastReports([])
     track('run_start', { seed_date: dateSeed })
     persist()

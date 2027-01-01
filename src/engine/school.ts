@@ -365,12 +365,12 @@ export function startersOf(l: Lineup): Set<string> {
 // ── Choosing freshmen ───────────────────────────────────────
 
 /** What a player who trusts only the visible numbers does: the 7 best current overalls. */
-export function pickByCurrent(cands: Player[], n = STARTING_ROSTER.freshmenPicks): string[] {
+export function pickByCurrent(cands: Player[], n: number = STARTING_ROSTER.freshmenPicks): string[] {
   return [...cands].sort((a, b) => currentOverall(b) - currentOverall(a)).slice(0, n).map((p) => p.id)
 }
 
 /** What a manager with the eye does: the 7 best ceilings at any position. */
-export function pickByPotential(cands: Player[], n = STARTING_ROSTER.freshmenPicks): string[] {
+export function pickByPotential(cands: Player[], n: number = STARTING_ROSTER.freshmenPicks): string[] {
   const best = (p: Player) => Math.max(currentPotential(p), bestOtherPotential(p).value)
   return [...cands].sort((a, b) => best(b) - best(a)).slice(0, n).map((p) => p.id)
 }

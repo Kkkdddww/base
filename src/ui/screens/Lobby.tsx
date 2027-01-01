@@ -8,9 +8,10 @@ import { currentMonth } from '../../engine/season.ts'
 import { GradeBadge, Sheet } from '../components/common.tsx'
 import { dateLabel, gradeNow } from '../format.ts'
 import { useGame } from '../gameContext.ts'
-import { clearSave, readHall } from '../storage.ts'
+import { clearSave, readHall, tutorialDone } from '../storage.ts'
 
-export function Lobby() {
+/** `onFirst`: this device has not been through the tutorial yet, so a new run starts there. */
+export function Lobby({ onFirst }: { onFirst: () => void }) {
   const g = useGame()
   const [today] = useState(() => kstDateSeed(new Date()))
   const candidates = useMemo(() => dailyCandidates(today), [today])
@@ -20,7 +21,8 @@ export function Lobby() {
 
   const startNew = () => {
     clearSave()
-    g.start()
+    if (tutorialDone()) g.start()
+    else onFirst()
   }
 
   const saved = loaded.kind === 'ok' ? loaded.save : null
@@ -83,7 +85,7 @@ export function Lobby() {
             <button type="button" className="btn-text" onClick={() => setConfirmNew(true)}>새로 부임하기</button>
           </>
         ) : (
-          <button type="button" className="btn-primary" onClick={startNew}>감독 부임하기</button>
+          <button type="button" className="btn-primary" onClick={startNew}>{tutorialDone() ? '바로 시작' : '감독 부임하기'}</button>
         )}
       </div>
 

@@ -12,6 +12,13 @@ export type AdPlacement =
 
 export interface EventProps {
   app_open: { is_returning: boolean; referrer: string }
+  /** The first-visit tutorial, before a run exists (no run_id). */
+  tutorial_start: Record<string, never>
+  tutorial_discover: { player: string; from: string; to: string }
+  tutorial_choice: { choice: string }
+  tutorial_win: { choice: string; seconds: number }
+  tutorial_complete: { seconds: number }
+  highlight_skip: { step: number }
   run_start: { seed_date: number }
   month_advance: { year: number; month: number; skipped: boolean }
   decision: { type: DecisionType }

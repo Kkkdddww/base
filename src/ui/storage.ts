@@ -10,6 +10,8 @@ export interface Save {
   unlocked: string[]
   /** Players whose exact ceiling 감독의 눈 opened. */
   previewed?: string[]
+  /** This run began with the tutorial: choosing the freshmen moves straight on to April. */
+  first?: boolean
   state: GameState
 }
 
@@ -26,6 +28,7 @@ export interface HallEntry {
 
 const SAVE_KEY = 'bm.save'
 const PREVIEW_KEY = 'bm.preview'
+const TUTORIAL_KEY = 'bm.tutorialDone'
 const HALL_KEY = 'bm.hall'
 
 /** Round non-integers to 4 decimals: halves the save (it is ~1.8 MB raw). */
@@ -80,6 +83,15 @@ export function readHall(): HallEntry[] {
 export function addHall(e: HallEntry): void {
   const list = [e, ...readHall()].slice(0, 20)
   try { localStorage.setItem(HALL_KEY, JSON.stringify(list)) } catch { /* ignore */ }
+}
+
+/** The tutorial runs once per device. */
+export function tutorialDone(): boolean {
+  try { return localStorage.getItem(TUTORIAL_KEY) === '1' } catch { return false }
+}
+
+export function finishTutorial(): void {
+  try { localStorage.setItem(TUTORIAL_KEY, '1') } catch { /* ignore */ }
 }
 
 /** 감독의 눈 uses today (KST) on this device, free and ad. */

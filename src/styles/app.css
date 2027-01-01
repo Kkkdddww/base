@@ -148,6 +148,9 @@
 .sheet__title { margin: 0; font-size: var(--fs-title); font-weight: 800; }
 
 /* Freshmen choice */
+.pick { position: relative; }
+.pick-more { position: absolute; right: 2px; bottom: 2px; font-size: var(--fs-caption); }
+.foot-pair { display: grid; grid-template-columns: 1fr 2fr; gap: var(--space-2); }
 .pick-card { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-4);
   border-radius: 16px; border: 2px solid var(--color-line); background: var(--color-card); text-align: left; cursor: pointer; width: 100%; }
 .pick-card--on { border-color: var(--color-primary); background: var(--color-primary-bg); }
@@ -203,7 +206,7 @@
   padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .grade--range { width: auto; min-width: 32px; padding: 0 8px; white-space: nowrap; }
-.pick-note { display: block; font-size: var(--fs-caption); color: var(--color-text-sub); font-weight: 500; margin-top: 2px; }
+.pick-note { grid-column: 1 / -1; padding-right: 64px; min-height: 36px; font-size: var(--fs-caption); color: var(--color-text-sub); font-weight: 500; }
 .reveal-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 0; }
 .reveal-row + .reveal-row { border-top: 1px solid var(--color-bg); }
 .big-grade__value--range { font-size: 40px; line-height: 1.4; }
@@ -243,7 +246,8 @@
 }
 .moment__headline { margin: 0; text-align: center; font-size: var(--fs-title); font-weight: 800; }
 .flip { perspective: 900px; }
-.flip__card { position: relative; width: 200px; height: 270px; transform-style: preserve-3d; transform: rotateY(180deg); animation: flip 0.6s 0.25s ease-in-out backwards; }
+.flip__card { position: relative; width: 200px; height: 270px; transform-style: preserve-3d; }
+.flip__card--turned { transform: rotateY(180deg); animation: flip 0.6s 0.25s ease-in-out backwards; }
 @keyframes flip { from { transform: rotateY(0); } to { transform: rotateY(180deg); } }
 .flip__face {
   position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-2); border-radius: 24px;
@@ -254,4 +258,80 @@
 .flip__label { font-weight: 700; }
 .flip__grade { font-size: 72px; font-weight: 800; line-height: 1; }
 .flip__name { font-size: 17px; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .flip__card { animation: none; } }
+
+/* 승부처 and the 5-step broadcast (v2.3) */
+.board { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-5); border-radius: var(--radius-card); background: var(--color-board); color: var(--color-board-text); }
+.board__top { display: flex; justify-content: space-between; gap: var(--space-3); color: var(--color-board-sub); font-size: var(--fs-caption); font-weight: 600; }
+.board__score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-4); }
+.board__team { color: var(--color-board-sub); font-weight: 600; }
+.board__team:first-child { text-align: right; }
+.board__num { font-size: 52px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.board__num span { display: inline-block; min-width: 0.62em; text-align: center; animation: pop 0.3s ease-out; }
+@keyframes pop { from { transform: scale(1.35); } }
+.board__bases { display: flex; align-items: center; justify-content: center; gap: var(--space-3); font-weight: 700; }
+.board__bases rect { fill: none; stroke: var(--color-board-sub); stroke-width: 1.6; }
+.board__bases .on { fill: var(--color-gold); stroke: var(--color-gold); }
+.duels { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.duel { display: grid; grid-template-columns: 64px 1fr; gap: 0 var(--space-3); align-items: baseline; padding: 10px 0; }
+.duel + .duel { border-top: 1px solid var(--color-line); }
+.duel__role { color: var(--color-text-sub); font-size: var(--fs-caption); font-weight: 600; }
+.tactics { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.tactic {
+  display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 76px; padding: var(--space-2) 4px; border: 0; border-radius: 16px;
+  background: var(--color-card); font-weight: 700; cursor: pointer;
+}
+.tactic:active, .choice:active { background: var(--color-primary-bg); }
+.tactic__mark { font-size: 20px; line-height: 1.2; color: var(--color-text-sub); }
+.tactic__mark--good { color: var(--color-primary-strong); }
+.tactic__mark--bad { color: var(--color-warn); }
+.relay { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; min-height: 210px; align-content: start; }
+.relay li { color: var(--color-text-sub); animation: relay 0.25s ease-out; }
+.relay .relay__now { color: var(--color-text); font-size: 18px; font-weight: 700; }
+@keyframes relay { from { opacity: 0; transform: translateY(8px); } }
+.eyes { display: inline-flex; gap: 3px; vertical-align: middle; }
+.eyes span { display: inline-flex; color: var(--color-board-sub); }
+.eyes .eyes__on { color: var(--color-primary); }
+
+.honor { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-text-sub); font-weight: 700; font-size: 14px; }
+
+/* 튜토리얼 */
+.tuto { min-height: calc(100dvh - 2 * var(--space-5)); grid-template-rows: 1fr auto; gap: var(--space-5); }
+.tuto__body { display: grid; gap: var(--space-5); align-content: center; }
+.tuto__line { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.55; }
+.tuto__brand { font-weight: 800; color: var(--color-text-sub); }
+.fan { position: relative; height: 210px; }
+.fan__card {
+  position: absolute; left: 50%; bottom: 34px; width: 62px; height: 92px; margin-left: -31px; padding: 5px 4px; border: 0; border-radius: 10px; background: var(--color-card);
+  box-shadow: 0 0 0 1px var(--color-line); font-size: 13px; font-weight: 800; line-height: 1.2; text-align: left; transform-origin: 50% 250px;
+  display: block; transform: rotate(calc(var(--i) * 4.1deg)); animation: fan 0.6s ease-out backwards;
+}
+@keyframes fan { from { transform: rotate(0); } }
+.fan__card--on { z-index: 1; display: flex; align-items: flex-start; padding: 6px 8px; font-size: 22px; cursor: pointer; transform: rotate(calc(var(--i) * 4.1deg)) translateY(-34px) scale(1.12); }
+.blink { animation: blink 0.6s ease-in-out infinite alternate; }
+.fan__card.blink { animation: fan 0.6s ease-out backwards, blink 0.6s 0.6s ease-in-out infinite alternate; }
+@keyframes blink { from { box-shadow: 0 0 0 1px var(--color-primary); } to { box-shadow: 0 0 0 5px var(--color-primary); } }
+.choice {
+  display: grid; gap: 2px; width: 100%; min-height: var(--button-height); padding: var(--space-3) var(--space-4); border: 0; border-radius: 16px;
+  background: var(--color-card); font-weight: 700; text-align: center; align-content: center; cursor: pointer;
+}
+.choice small { font-weight: 500; color: var(--color-text-sub); font-size: var(--fs-caption); }
+.choice:disabled { cursor: default; background: none; }
+.choice--two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.shake { animation: shake 0.5s 0.3s ease-in-out; }
+@keyframes shake { 20% { transform: translateX(-8px) rotate(-2deg); } 40% { transform: translateX(7px) rotate(2deg); } 60% { transform: translateX(-5px) rotate(-1deg); } 80% { transform: translateX(3px); } }
+.shake-card { display: grid; justify-items: center; align-content: center; gap: var(--space-2); width: 200px; min-height: 180px; border-radius: 24px; background: var(--color-card); }
+.shaken { display: grid; }
+.shaken > * { grid-area: 1 / 1; }
+.shaken__from { animation: shaken-out 0.3s 0.6s forwards; }
+.shaken__to { animation: shaken-in 0.3s 0.6s backwards; }
+@keyframes shaken-out { to { opacity: 0; } }
+@keyframes shaken-in { from { opacity: 0; } }
+.win { margin: 0; text-align: center; font-size: 30px; font-weight: 800; }
+.rewards { display: flex; justify-content: center; align-items: center; gap: var(--space-4); font-weight: 700; color: var(--color-text-sub); }
+.rewards span { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flip__card--turned, .board__num span, .relay li, .fan__card, .fan__card.blink, .blink, .shake, .shaken__from, .shaken__to { animation: none; }
+  .blink, .fan__card.blink { box-shadow: 0 0 0 4px var(--color-primary); }
+  .shaken__from { opacity: 0; }
+}

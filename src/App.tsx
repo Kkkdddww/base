@@ -19,6 +19,8 @@ import { PlayerCard } from './ui/screens/PlayerCard.tsx'
 import { Records } from './ui/screens/Records.tsx'
 import { Roster } from './ui/screens/Roster.tsx'
 import { Scout } from './ui/screens/Scout.tsx'
+import { Tutorial } from './ui/screens/Tutorial.tsx'
+import { tutorialDone } from './ui/storage.ts'
 
 export default function App() {
   return (
@@ -37,7 +39,9 @@ const TABS: [Tab, string, IconName][] = [
 
 function Screens() {
   const g = useGame()
-  if (!g.save) return <Lobby />
+  // A first visit opens on the tutorial; a device with a save or an older game sees the lobby first.
+  const [tutorial, setTutorial] = useState(() => !tutorialDone() && g.load().kind === 'none')
+  if (!g.save) return tutorial ? <Tutorial onDone={() => setTutorial(false)} /> : <Lobby onFirst={() => setTutorial(true)} />
   // Keyed by run: a new run starts with fresh navigation.
   return <RunScreens key={g.save.runId} />
 }
@@ -45,7 +49,8 @@ function Screens() {
 function RunScreens() {
   const g = useGame()
   const [tab, setTab] = useState<Tab>('office')
-  const [stack, setStack] = useState<Page[]>([])
+  // Out of the tutorial, the freshmen come first: picking them leads straight to April.
+  const [stack, setStack] = useState<Page[]>(() => (g.save?.first && g.state?.monthIndex === 0 && g.state.freshmanCandidates ? [{ kind: 'freshmen' }] : []))
 
   const nav = useMemo<Nav>(() => ({
     tab,

@@ -14,9 +14,12 @@ import { tickTraining, trainingMultipliers } from './mastery.ts'
 import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
-import { CARD, FACILITY, LAST_SEASON, MORALE, RANK_POINTS, RIVALRY, STARTING_ROSTER, SYSTEMS, TRANSFER } from './constants.ts'
+import {
+  CARD, FACILITY, LAST_SEASON, MORALE, RANK_POINTS, RIVALRY, STARTING_ROSTER, SYSTEMS, TRANSFER, TUTORIAL, type LeadId,
+} from './constants.ts'
 import { openMonth, rollCondition, rollDesire, shownCard, type Awakening, type ShownCard } from './card.ts'
-import { leadOf, makeLeads } from './leads.ts'
+import { leadOf, leadPlayerId, makeLeads } from './leads.ts'
+import type { Memo } from './memo.ts'
 import {
   facilityGrowth, facilityStats, fatigueCarry, nextCost, noFacilities, observationBonus, type Facilities, type FacilityId,
 } from './facility.ts'
@@ -154,6 +157,12 @@ export interface GameState {
   seasonGoalsDone?: string[]
   /** Our team strength at the end of last month (for the month report's growth line). */
   lastStrength?: number
+  /** 명예점수 of this run. */
+  honor: number
+  /** 눈 게이지, 0 to EYE.gaugeFull. */
+  eye: number
+  /** 감독 메모, oldest first (memo.ts). */
+  memos: Memo[]
   /** What the manager knows about hidden talents, by player id (discovery.ts). Truth stays on the player. */
   discovery: DiscoveryBook
   /** This month's observation points and what has been learned besides talents (observation.ts). */
@@ -406,6 +415,9 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     tutorialId: tutorialHint(members)[0]?.playerId ?? null,
     reports: [],
     bestResult: {},
+    honor: 0,
+    eye: 0,
+    memos: [],
     discovery: {},
     observation: newObservation(0, 1),
     facilities: noFacilities(),
@@ -417,6 +429,18 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
   updateRanks(state)
   for (const p of members) joinTeam(state, p)
   return state
+}
+
+/** The first run picks up where the tutorial ended: 송태오 is our catcher (March was his adaptation), 백도현 wears the first memo. */
+export function afterTutorial(state: GameState): void {
+  const lead = (id: LeadId) => userSchool(state).players.find((p) => p.id === leadPlayerId(id))!
+  const baek = lead('baek')
+  convertPlayer(state, leadPlayerId('song'), 'C')
+  lead('song').adaptation = null
+  baek.desire = (baek.desire ?? 0) + TUTORIAL.desire
+  state.honor += TUTORIAL.honor
+  state.eye += TUTORIAL.eye
+  state.memos.push({ playerId: baek.id, tag: 'awaken', monthIndex: state.monthIndex, state: 'open' })
 }
 
 /** Last season's points, so the run opens with us 64th ("지난해 성적") whoever is on the team now. */
@@ -544,7 +568,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   const report: MonthReport = { runYear, month, lines: [], games: [], highlights: [], clues: [], draft: [], results: [], discoveries: [] }
 
   // ① Events.
-  if (month === 3) report.lines.push(`${runYear}년차 시작: 신입생 ${user.players.filter((p) => p.schoolYear === 1).length}명이 입부했다`)
+  if (month === 3) report.lines.push(`${runYear}년차 시작: 신입생 ${STARTING_ROSTER.freshmenPicks}명이 입부했다`)
   for (const s of state.schools) {
     if (!s.isUser || needsFill(s.players)) fillPositions(s.players, month)
   }

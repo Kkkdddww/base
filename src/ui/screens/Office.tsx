@@ -12,7 +12,7 @@ import {
 } from '../../engine/season.ts'
 import { teamStrength } from '../../engine/strength.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
-import { Avatar, Chip, PlayerRow, Sheet } from '../components/common.tsx'
+import { Avatar, Chip, EyeGauge, PlayerRow, Sheet } from '../components/common.tsx'
 import { talentView } from '../../engine/discovery.ts'
 import { betterPosition, cardFor, seesAll, traitOf } from '../format.ts'
 import { featured } from '../players.ts'
@@ -79,7 +79,7 @@ export function Office() {
       <section className="stack">
         <div className="spread">
           <h1 className="title">{runYear}년차 {month}월</h1>
-          <span className="muted">{user.name}</span>
+          <span className="honor"><EyeGauge n={s.eye} /> 명예 {s.honor}</span>
         </div>
         <div className="months" aria-label={`올해 ${done + 1}번째 달`}>
           {SCHOOL_MONTHS.map((m, i) => <span key={m} className={i < done ? 'done' : i === done ? 'now' : ''} />)}

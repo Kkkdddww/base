@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { POSITION_LABEL, STARTING_ROSTER, SYSTEMS } from '../../engine/constants.ts'
 import { freshmanRumor, type PotentialWindow } from '../../engine/freshScout.ts'
 import { PERSONALITIES } from '../../engine/personality.ts'
+import { pickByCurrent } from '../../engine/school.ts'
 import { chooseFreshmen, currentMonth, userSchool } from '../../engine/season.ts'
 import { GradeBadge, RangeBadge, TopBar } from '../components/common.tsx'
 import { ceilingOf } from '../candidates.ts'
@@ -19,10 +20,14 @@ export function Freshmen() {
   const nav = useNav()
   const s = g.state
   const [picked, setPicked] = useState<string[]>([])
+  /** An eighth was tapped. */
+  const [full, setFull] = useState(false)
   const [joined, setJoined] = useState<{ id: string; w: PotentialWindow }[] | null>(null)
   const cands = [...(s.freshmanCandidates ?? [])].sort((a, b) => ORDER.indexOf(a.position) - ORDER.indexOf(b.position))
   const need = STARTING_ROSTER.freshmenPicks
   const { runYear } = currentMonth(s)
+  // The tutorial already played out March.
+  const toApril = Boolean(g.save.first) && s.monthIndex === 0
 
   if (joined) return <JoiningDay joined={joined} onDone={nav.back} />
 
@@ -35,8 +40,14 @@ export function Freshmen() {
     )
   }
 
-  const toggle = (id: string) =>
-    setPicked((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : xs.length < need ? [...xs, id] : xs))
+  const toggle = (id: string) => {
+    const out = picked.includes(id)
+    setFull(!out && picked.length === need)
+    if (out) setPicked(picked.filter((x) => x !== id))
+    else if (picked.length < need) setPicked([...picked, id])
+  }
+  /** 맡기기: whoever plays best today fills the open places. */
+  const fill = () => setPicked([...picked, ...pickByCurrent(cands.filter((p) => !picked.includes(p.id)), need - picked.length)])
 
   const confirm = () => {
     const snap = cands.filter((p) => picked.includes(p.id)).map((p) => ({ id: p.id, w: ceilingOf(s, g.save, p) }))
@@ -44,14 +55,14 @@ export function Freshmen() {
     // v2.3 keeps the ceilings a range after they join, so there is nothing to unveil.
     if (SYSTEMS.observation) setJoined(snap)
     else nav.back()
+    if (toApril) g.advance(false, 0)
   }
 
   return (
     <main className="app app--bare stack">
       <TopBar title={`${runYear}년차 신입생`} onBack={nav.back} />
       <p className="p muted">
-        후보 {cands.length}명 중 {need}명을 받는다. 파란색은 클 수 있는 끝, 아직 범위로만 보인다.
-        자세히를 누르면 감독의 눈으로 한 명씩 정확히 볼 수 있다.
+        {cands.length}명 중 {need}명을 받는다. 회색은 지금, 파란색은 클 수 있는 끝이다. 자세히를 누르면 감독의 눈으로 확인한다.
       </p>
       {runYear > 1 && s.reputation >= 0.3 && (
         <p className="callout p">작년 성적이 알려져 지원자 수준이 높아졌다.</p>
@@ -60,28 +71,34 @@ export function Freshmen() {
         {cands.map((p) => {
           const on = picked.includes(p.id)
           return (
-            <div key={p.id} className="hstack" style={{ alignItems: 'stretch' }}>
+            <div key={p.id} className="pick">
               <button type="button" className={`pick-card ${on ? 'pick-card--on' : ''}`} aria-pressed={on} onClick={() => toggle(p.id)}>
                 <span className="row__main">
                   <span className="row__name">{p.name}</span>
                   <span className="row__sub">{POSITION_LABEL[p.position]}{p.personality ? ` · ${PERSONALITIES[p.personality].name}` : ''}</span>
-                  <span className="pick-note">{freshmanRumor(p)}</span>
                 </span>
                 <span className="grade-pair">
                   <GradeBadge grade={gradeNow(p)} size="sm" />
                   <span className="grade-pair__arrow" aria-hidden>›</span>
                   <RangeBadge w={ceilingOf(s, g.save, p)} />
                 </span>
+                <span className="pick-note">{freshmanRumor(p)}</span>
               </button>
-              <button type="button" className="btn-small" style={{ whiteSpace: 'nowrap' }} onClick={() => nav.push({ kind: 'player', id: p.id })}>자세히</button>
+              <button type="button" className="btn-text pick-more" aria-label={`${p.name} 자세히`} onClick={() => nav.push({ kind: 'player', id: p.id })}>자세히 ›</button>
             </div>
           )
         })}
       </div>
-      <div className="sticky-bottom">
-        <button type="button" className="btn-primary" disabled={picked.length !== need} onClick={confirm}>
-          {picked.length === need ? `이 ${need}명으로 입부` : `${need - picked.length}명 더 고르기 (${picked.length}/${need})`}
-        </button>
+      <div className="sticky-bottom stack">
+        {full && <p className="p faint" role="status">{need}명이 찼다. 바꾸려면 한 명을 먼저 뺀다.</p>}
+        {picked.length === need
+          ? <button type="button" className="btn-primary" onClick={confirm}>{toApril ? `이 ${need}명과 4월로` : `이 ${need}명으로 입부`}</button>
+          : (
+            <div className="foot-pair">
+              <button type="button" className="btn-secondary" aria-label="맡기기, 지금 잘하는 순으로 채운다" onClick={fill}>맡기기</button>
+              <button type="button" className="btn-primary" disabled>{need - picked.length}명 더 고르기 ({picked.length}/{need})</button>
+            </div>
+          )}
       </div>
     </main>
   )

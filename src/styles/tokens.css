@@ -14,6 +14,9 @@
   --color-warn: #B25E00;      /* 각성 / 주의 */
   --color-warn-bg: #FFF4E0;
   --color-gold: #F2C14E;      /* 각성 card: edges and gradients only, never text */
+  --color-board: #191F28;     /* scoreboard */
+  --color-board-text: #FFFFFF;
+  --color-board-sub: #D1D6DB; /* on the board only */
   --color-danger: #D22030;    /* 불만 / 위험 */
   --color-danger-bg: #FFEEEE;
 

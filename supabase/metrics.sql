@@ -25,6 +25,19 @@ left join events c on c.run_id = s.run_id and c.name = 'season_complete' and (c.
 where s.name = 'run_start'
 group by s.day_kst order by s.day_kst desc;
 
+-- Tutorial funnel by first-visit day: started → won the practice game → finished → played a month.
+select s.day_kst,
+       count(distinct s.anon_id) as started,
+       count(distinct w.anon_id) as won,
+       count(distinct c.anon_id) as completed,
+       count(distinct m.anon_id) as played_a_month
+from events s
+left join events w on w.anon_id = s.anon_id and w.name = 'tutorial_win'
+left join events c on c.anon_id = s.anon_id and c.name = 'tutorial_complete'
+left join events m on m.anon_id = s.anon_id and m.name = 'month_advance'
+where s.name = 'tutorial_start'
+group by s.day_kst order by s.day_kst desc;
+
 -- Drop-off curve: the last month each run reached (month_advance), as run-month 1..36.
 with last as (
   select run_id, max(((props->>'year')::int - 1) * 12 + ((props->>'month')::int + 9) % 12 + 1) as run_month

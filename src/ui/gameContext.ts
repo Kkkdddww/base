@@ -12,7 +12,8 @@ export interface GameApi {
   lastReports: MonthReport[]
   saveFailed: boolean
   load: () => LoadResult
-  start: () => void
+  /** A new run. `first` = straight from the tutorial, carrying on what happened there. */
+  start: (first?: boolean) => void
   resume: (save: Save) => void
   quit: () => void
   /** Mutate the state (engine call), autosave, and record the decision type if given. */
