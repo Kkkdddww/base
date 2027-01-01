@@ -3,9 +3,8 @@
 
 import { useState } from 'react'
 import { POSITION_LABEL, STARTING_ROSTER, SYSTEMS } from '../../engine/constants.ts'
-import { freshmanRumor, type PotentialWindow } from '../../engine/freshScout.ts'
+import { freshmanRumor, pickByRange, type PotentialWindow } from '../../engine/freshScout.ts'
 import { PERSONALITIES } from '../../engine/personality.ts'
-import { pickByCurrent } from '../../engine/school.ts'
 import { chooseFreshmen, currentMonth, userSchool } from '../../engine/season.ts'
 import { GradeBadge, RangeBadge, TopBar } from '../components/common.tsx'
 import { ceilingOf } from '../candidates.ts'
@@ -46,8 +45,8 @@ export function Freshmen() {
     if (out) setPicked(picked.filter((x) => x !== id))
     else if (picked.length < need) setPicked([...picked, id])
   }
-  /** 맡기기: whoever plays best today fills the open places. */
-  const fill = () => setPicked([...picked, ...pickByCurrent(cands.filter((p) => !picked.includes(p.id)), need - picked.length)])
+  /** 맡기기: the best ceilings on the screen fill the open places. */
+  const fill = () => setPicked([...picked, ...pickByRange(cands.filter((p) => !picked.includes(p.id)), need - picked.length, (p) => ceilingOf(s, g.save, p))])
 
   const confirm = () => {
     const snap = cands.filter((p) => picked.includes(p.id)).map((p) => ({ id: p.id, w: ceilingOf(s, g.save, p) }))
@@ -95,7 +94,7 @@ export function Freshmen() {
           ? <button type="button" className="btn-primary" onClick={confirm}>{toApril ? `이 ${need}명과 4월로` : `이 ${need}명으로 입부`}</button>
           : (
             <div className="foot-pair">
-              <button type="button" className="btn-secondary" aria-label="맡기기, 지금 잘하는 순으로 채운다" onClick={fill}>맡기기</button>
+              <button type="button" className="btn-secondary" aria-label="맡기기, 잠재력이 높아 보이는 순으로 채운다" onClick={fill}>맡기기</button>
               <button type="button" className="btn-primary" disabled>{need - picked.length}명 더 고르기 ({picked.length}/{need})</button>
             </div>
           )}

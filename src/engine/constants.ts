@@ -599,8 +599,8 @@ export const DESIRE = {
   startBench: 20,
   startSenior: 10,
   /** A month with official games he sat out / one he played in where the team won half or less. */
-  bench: 3,
-  crisis: 5,
+  bench: 2,
+  crisis: 3,
 } as const
 
 /** 각성 (checked at the start of every month; our school only). */
@@ -674,6 +674,9 @@ export const SIGN = {
   hungerNoise: 0.05,
 } as const
 
+/** 명예점수 for meeting all of a year's goals (seasonGoal.ts). Year 3 ends in the draft and the hall of fame. */
+export const SEASON_REWARD: Record<number, number> = { 1: 200, 2: 400 }
+
 /** What the 3-minute tutorial leaves in the first run: 명예점수, 눈 게이지, and 백도현 one push closer to 각성. */
 export const TUTORIAL = { honor: 50, eye: 1, desire: 10 } as const
 
@@ -744,10 +747,17 @@ export const LEADS = {
 export type LeadId = keyof typeof LEADS
 
 /**
- * The other 8 members beside the leads (v2.3): 3학년 포수·내야 2·중견수, 2학년 투수·내야 1·좌익·우익.
- * 임서율 holds 1루. The 중견수 starts a grade above 남기훈's card, so playing 남기훈 is a real choice.
+ * The other 8 members beside the leads (v2.3): 3학년 포수·내야 2·좌익, 2학년 투수·내야 1·중견수·우익.
+ * 임서율 holds 1루. The 중견수 is in 남기훈's year and a grade above his card: unless the manager picks
+ * 남기훈, he sits until they both leave.
  */
-export const SUPPORT = { centerField: 43, centerFieldCapMin: 50 } as const
+export const SUPPORT = {
+  /** Mean overall today and mean ceiling, by school year. */
+  current: { 3: 28, 2: 30 } as Record<2 | 3, number>,
+  cap: { 3: 50, 2: 60 } as Record<2 | 3, number>,
+  centerField: 43,
+  centerFieldCapMin: 50,
+} as const
 
 /** Other schools start with last season's points from their strength, so ours opens 64th ("지난해 성적"). */
 export const LAST_SEASON = { strengthFrom: 38, min: 1 } as const

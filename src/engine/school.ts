@@ -121,9 +121,12 @@ function candidates(rng: Rng, reputation = 0): Player[] {
 export const isGem = (p: Player) => currentOverall(p) < 30 && gradeIndex(potentialGrade(currentPotential(p))) <= gradeIndex('A')
 
 /** One existing member: a low ceiling (at most one ≥65 per `good` counter) and a modest current overall. */
-function member(rng: Rng, year: 2 | 3, role: FieldPos | 'P', good: { n: number }, mean: number = STARTING_ROSTER.currentMean[year], capMin = 38): Player {
+function member(
+  rng: Rng, year: 2 | 3, role: FieldPos | 'P', good: { n: number },
+  mean: number = STARTING_ROSTER.currentMean[year], capMean: number = STARTING_ROSTER.capMean, capMin = 38,
+): Player {
   const S = STARTING_ROSTER
-  let cap = clamp(normal(rng, S.capMean, S.capSd), capMin, 70)
+  let cap = clamp(normal(rng, capMean, S.capSd), capMin, 70)
   if (cap >= 65) {
     if (good.n >= S.maxGoodPotential) cap = uniform(rng, 50, 64)
     else good.n++
@@ -151,10 +154,10 @@ function misplaceOne(rng: Rng, out: Player[], fits: (p: Player) => boolean = () 
 export function supportMembers(rng: Rng): Player[] {
   const good = { n: 0 }
   const [a, b, c] = shuffle(rng, ['2B', '3B', 'SS'] as const)
+  const of = (year: 2 | 3, role: FieldPos | 'P') => member(rng, year, role, good, SUPPORT.current[year], SUPPORT.cap[year])
   const out = [
-    member(rng, 3, 'C', good), member(rng, 3, a, good), member(rng, 3, b, good),
-    member(rng, 3, 'CF', good, SUPPORT.centerField, SUPPORT.centerFieldCapMin),
-    member(rng, 2, 'P', good), member(rng, 2, c, good), member(rng, 2, 'LF', good), member(rng, 2, 'RF', good),
+    of(3, 'C'), of(3, a), of(3, b), of(3, 'LF'),
+    of(2, 'P'), of(2, c), member(rng, 2, 'CF', good, SUPPORT.centerField, SUPPORT.cap[2], SUPPORT.centerFieldCapMin), of(2, 'RF'),
   ]
   misplaceOne(rng, out, (p) => hiddenSpot(p) !== null)
   return out

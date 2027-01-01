@@ -27,7 +27,8 @@ export interface EventProps {
   month_advance: { year: number; month: number; skipped: boolean }
   decision: { type: DecisionType }
   tournament_end: { year: number; tournament: string; result: string }
-  season_complete: { year: number; national_rank: number }
+  /** `wins`: official games. `awakenings`: cards turned gold. `goals`: of the year's goals, how many were met. */
+  season_complete: { year: number; national_rank: number; wins: number; awakenings: number; goals: number }
   draft_result: { year: number; drafted: number; best_round: number | null }
   run_complete: { final_rank: number; champion: boolean }
   /** 포지션 테스트 and 감독 메모. `playerId` is the game's own id, `pos` and `tag` its codes. */

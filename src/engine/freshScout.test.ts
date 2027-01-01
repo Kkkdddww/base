@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GRADES } from './constants.ts'
-import { freshmanRumor, potentialWindow } from './freshScout.ts'
-import { currentPotential, gradeIndex, potentialGrade } from './player.ts'
+import { freshmanRumor, pickByRange, potentialWindow, windowMid } from './freshScout.ts'
+import { currentOverall, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { dailyCandidates, laterCandidates } from './school.ts'
 
 const all = Array.from({ length: 20 }, (_, i) => 20261201 + i).flatMap(dailyCandidates).concat(laterCandidates(5, 2, 0.5))
@@ -29,6 +29,19 @@ describe('freshman potential window (첫 시즌 개선 1번)', () => {
     // The truth is not always in the same slot (the window would give it away).
     const counted = at.reduce((a, b) => a + b, 0)
     for (const n of at) expect(n).toBeGreaterThan(counted * 0.2)
+  })
+
+  it('맡기기 takes the best ranges on the screen, then whoever plays best today, never the true ceiling', () => {
+    const day = dailyCandidates(20261219)
+    const ids = pickByRange(day, 7)
+    const of = (id: string) => day.find((p) => p.id === id)!
+    const mid = (id: string) => windowMid(potentialWindow(of(id)))
+    expect(new Set(ids).size).toBe(7)
+    for (const out of day.filter((p) => !ids.includes(p.id))) for (const id of ids) expect(mid(id)).toBeLessThanOrEqual(mid(out.id))
+    for (let i = 1; i < 7; i++) if (mid(ids[i]) === mid(ids[i - 1])) expect(currentOverall(of(ids[i]))).toBeLessThanOrEqual(currentOverall(of(ids[i - 1])))
+    // A ceiling 감독의 눈 has opened counts as it reads now.
+    const last = day.find((p) => !ids.includes(p.id) && windowMid(potentialWindow(p, 99)) < mid(ids[6]))
+    if (last) expect(pickByRange(day, 7, (p) => potentialWindow(p, p.id === last.id ? 99 : 0))).toContain(last.id)
   })
 
   it('is the same on every device (seeded by player id only)', () => {

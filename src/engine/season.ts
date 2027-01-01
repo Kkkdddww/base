@@ -6,7 +6,7 @@ import { addGame, addLine, emptyLine, emptyTotals, gameLines, type StatLine, typ
 import type { TalentId } from './talent.ts'
 import { monthAt } from './calendar.ts'
 import { isLastSummer } from './career.ts'
-import { checkSeasonGoals } from './seasonGoal.ts'
+import { checkSeasonGoals, type GoalMet } from './seasonGoal.ts'
 import { monthlyScenes, monthlySigns, spotSign, transferRumor as rumorFor, type Clue } from './clues.ts'
 import { knownTalents, type DiscoveryBook } from './discovery.ts'
 import { aiEvaluate, aiKnows } from './talent.ts'
@@ -78,8 +78,8 @@ export interface MonthReport {
   results: { tournament: TournamentId; result: TournamentResult }[]
   /** 월간 결산 numbers (missing in reports made before it existed). */
   summary?: MonthSummary
-  /** Season goals met this month (seasonGoal.ts). */
-  goalsMet?: string[]
+  /** Season goals met this month, or by an 각성 as the next one opened (seasonGoal.ts). */
+  goalsMet?: GoalMet[]
   /** 각성 at the start of the month that follows (card.ts). */
   awakenings?: Awakening[]
   /** 슬럼프 that begins there. */
@@ -120,7 +120,7 @@ export interface MonthSummary {
  * lost in (`round1`…, `semifinal`, `runner_up`) or `champion`; `absent` when the user wasn't entered.
  */
 export type TournamentResult =
-  | 'qualified' | 'eliminated' | 'absent' | 'champion' | 'runner_up' | 'semifinal' | 'quarterfinal' | 'round16' | 'round1' | 'round2'
+  | 'qualified' | 'eliminated' | 'absent' | 'champion' | 'runner_up' | 'semifinal' | 'quarterfinal' | 'round16' | 'round1'
 
 export interface GameState {
   version: number
@@ -173,8 +173,8 @@ export interface GameState {
   reports: MonthReport[]
   /** Best tournament result per run year, e.g. "전국대회 본선 4강". */
   bestResult: Record<number, string>
-  /** Season goals met, as `${runYear}:${id}` (seasonGoal.ts). */
-  seasonGoalsDone?: string[]
+  /** Season goals met: `${runYear}:${id}` → month (seasonGoal.ts). */
+  seasonGoalsDone?: Record<string, number>
   /** Our team strength at the end of last month (for the month report's growth line). */
   lastStrength?: number
   /** 명예점수 of this run. */
@@ -859,12 +859,9 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
     const gone = state.draftHistory.filter((d) => d.runYear === runYear && d.pick === null)
     if (gone.length > 0) report.lines.push(`진로 정리: ${gone.map((d) => `${d.name} ${d.path ?? '대학 진학'}`).join(', ')}`)
   }
-  if (month === 12) {
-    report.lines.push(`시즌 결산: 전국 ${state.rank[user.id]}위`)
-    if (rival && state.rank[user.id] < state.rank[rival.id]) {
-      rival.quality += RIVALRY.qualityBump
-      report.lines.push(`라이벌 ${rival.name}보다 높은 순위로 마쳤다. ${rival.name}가 이를 갈며 선수 모집에 나섰다`)
-    }
+  if (month === 12 && rival && state.rank[user.id] < state.rank[rival.id]) {
+    rival.quality += RIVALRY.qualityBump
+    report.lines.push(`라이벌 ${rival.name}보다 높은 순위로 마쳤다. ${rival.name}가 이를 갈며 선수 모집에 나섰다`)
   }
 
   state.monthIndex++
@@ -903,6 +900,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number, dugo
       },
     })
     report.awakenings = opening.awakenings
+    report.goalsMet.push(...checkSeasonGoals(state, currentMonth(state).runYear))
     report.slump = opening.slump
     verdicts.push(...judgeOpening(state, user.players, opening, runYear, (p) => cardOf(state, p, next.cleanupId)))
   }
@@ -934,7 +932,6 @@ function playTournamentMonth(
 ) {
   const user = userSchool(state)
   const regions = [...new Set(state.schools.map((s) => s.region))] as Region[]
-  const ROUND_LABEL = ['1회전 탈락', '2회전 탈락', '4강', '준우승']
 
   if (month === 4) {
     state.league = makeLeagueGroups(state.schools, (id) => state.rank[id])
@@ -963,9 +960,9 @@ function playTournamentMonth(
       if (res.reached[user.id] !== undefined) {
         const won = res.champion.school.id === user.id
         const final = won || res.runnerUp.school.id === user.id
-        report.lines.push(won ? '전국대회 예선 우승, 본선 진출' : final ? '전국대회 예선 준우승, 본선 진출' : `전국대회 예선 ${ROUND_LABEL[res.reached[user.id]]}`)
+        report.lines.push(won ? '전국대회 예선 우승, 본선 진출' : final ? '전국대회 예선 준우승, 본선 진출' : res.reached[user.id] === 1 ? '전국대회 예선 4강' : '전국대회 예선 1회전 탈락')
         setBest(state, runYear, final ? '전국대회 본선 진출' : '전국대회 예선 진출', final ? 4 : 3)
-        result = won ? 'champion' : final ? 'runner_up' : (['round1', 'round2', 'semifinal'] as const)[res.reached[user.id]]
+        result = won ? 'champion' : final ? 'runner_up' : (['round1', 'semifinal'] as const)[res.reached[user.id]]
       }
     }
     report.results.push({ tournament: 'qualifier', result })

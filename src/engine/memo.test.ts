@@ -65,7 +65,8 @@ describe('감독 메모: 판정', () => {
       const verdicts = [advanceMonth(s), advanceMonth(s)].flatMap((r) => r.memos ?? [])
       expect(verdicts).toMatchObject([{ tag: 'awaken', hit: true }])
       expect(verdicts[0].text).toBe(`투수 ${verdicts[0].to}로 각성`)
-      expect(s.honor).toBe(TUTORIAL.honor + MEMO.honor.awaken)
+      const goals = s.reports.flatMap((r) => r.goalsMet ?? []).reduce((a, x) => a + (x.honor ?? 0), 0)
+      expect(s.honor - goals).toBe(TUTORIAL.honor + MEMO.honor.awaken)
       expect(s.eye).toBe(TUTORIAL.eye + MEMO.eye)
       expect(hitRate(s.memos)).toEqual({ hit: 1, of: 1 })
     }

@@ -169,18 +169,22 @@ export function HitLines({ v, name }: { v: Verdict; name: string }) {
         <span>명예점수 +{MEMO.honor[v.tag]}</span>
         <span><EyeGauge n={s.eye} /> 눈 게이지 +{MEMO.eye}</span>
       </div>
+      {s.eye >= EYE.gaugeFull && <p className="p muted">게이지가 찼다. 감독의 눈 1회 무료.</p>}
     </>
   )
 }
 
 /** A right guess on a card of its own: how he read when it was pinned, and now. */
-export function HitMoment({ v, p, gold = v.tag !== 'slump', onClose }: { v: Verdict; p: Player; gold?: boolean; onClose: () => void }) {
+export function HitMoment({ v, p, gold = v.tag !== 'slump', onClose, children }: {
+  v: Verdict; p: Player; gold?: boolean; onClose: () => void; children?: ReactNode
+}) {
   const { state: s } = useRun()
   return (
     <Moment p={p} front={{ label: POSITION_LABEL[p.position], grade: v.from }} back={{ label: MEMO_LABEL[v.tag], grade: v.to }} gold={gold}
       headline="직감 적중!" action="계속" onClose={onClose}
       share={{ type: 'memo_hit', story: [`내 눈이 맞았다. ${MEMO_LABEL[v.tag]} → ${HIT_LINE[v.tag]}.`, `적중률 ${rateText(s.memos)}`] }}>
       <HitLines v={v} name={p.name} />
+      {children}
     </Moment>
   )
 }

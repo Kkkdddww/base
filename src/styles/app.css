@@ -83,7 +83,7 @@
 
 /* Segmented control */
 .segment { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--color-line); border-radius: 12px; padding: 3px; }
-.segment button { min-height: 40px; border: 0; border-radius: 10px; background: none; font-weight: 600; color: var(--color-text-sub); cursor: pointer; }
+.segment button { min-height: 44px; border: 0; border-radius: 10px; background: none; font-weight: 600; color: var(--color-text-sub); cursor: pointer; }
 .segment button[aria-pressed='true'] { background: var(--color-card); color: var(--color-text); }
 .filters { display: flex; gap: var(--space-2); overflow-x: auto; }
 .filters .btn-small:not(.btn-small--on) { background: var(--color-card); }
@@ -227,12 +227,33 @@
 .reveal-row + .reveal-row { border-top: 1px solid var(--color-bg); }
 .big-grade__value--range { font-size: 40px; line-height: 1.4; }
 .lobby-sub { display: block; font-size: 17px; font-weight: 600; color: var(--color-text-sub); margin-top: 4px; }
-.goals { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 4px; }
-.goal { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-text); }
+.goals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 0 4px; }
+.goals .eyebrow { flex: 1 0 100%; }
+.goal { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--color-text); }
 .goal--done { color: var(--color-primary-strong); }
 .goal__dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--color-text-sub); }
 .goal-met { background: var(--color-primary-bg); color: var(--color-primary-strong); border-radius: 16px; padding: var(--space-4); font-weight: 700; }
 .goal-met small { display: block; font-weight: 500; color: var(--color-text-sub); margin-top: 4px; font-size: var(--fs-caption); }
+.goal-met span { display: block; margin-top: 4px; }
+
+/* 기록: seasons, 승부처 calls, badges */
+.year + .year { border-top: 1px solid var(--color-line); }
+.year summary { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--space-3); min-height: var(--button-height); cursor: pointer; list-style: none; }
+.year summary::-webkit-details-marker { display: none; }
+.year summary > span { text-align: right; color: var(--color-text-sub); }
+.year summary svg { transition: transform 0.2s; color: var(--color-text-sub2); }
+.year[open] summary svg { transform: rotate(90deg); }
+.year > .stack { padding-bottom: var(--space-4); }
+.calls { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.calls li { display: grid; grid-template-columns: 1fr auto 32px; gap: var(--space-2); color: var(--color-text-sub); }
+.calls b { text-align: right; }
+.calls__good b { color: var(--color-primary-strong); }
+.badges { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4) var(--space-1); }
+.badges li { display: grid; justify-items: center; gap: 4px; text-align: center; font-size: var(--fs-caption); color: var(--color-text-sub); }
+.badges small { font-size: 12px; }
+.badges__disc { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 1.5px dashed var(--color-board-sub); color: var(--color-board-sub); }
+.badges__on b { color: var(--color-text); }
+.badges__on .badges__disc { border: 0; background: var(--color-primary-bg); color: var(--color-primary-strong); }
 
 /* v2.3 cards that move: initials, shaking grades, gold after 각성 */
 .avatar { display: inline-grid; place-items: center; flex-shrink: 0; border-radius: 50%; font-weight: 800; background: var(--color-bg); color: var(--color-text-sub); }
@@ -255,12 +276,17 @@
 .big-grade--gold { background: var(--color-warn-bg); color: var(--color-warn); box-shadow: inset 0 0 0 2px var(--color-gold); }
 .big-grade__note { display: block; min-height: 20px; font-size: var(--fs-caption); font-weight: 600; }
 
-/* A moment: the card turns over (0.6s at most), then one line */
+/* A moment: the card turns over (0.6s at most), then one line. In the middle while it fits; on a low screen it scrolls under its button. */
 .moment {
-  position: fixed; inset: 0; z-index: 30; display: grid; align-content: center; justify-items: center; gap: var(--space-5);
-  max-width: var(--app-max-width); margin: 0 auto; padding: var(--space-6) var(--space-5); background: var(--color-bg);
+  position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; gap: var(--space-5); overflow-y: auto;
+  max-width: var(--app-max-width); margin: 0 auto; padding: var(--space-6) var(--space-5) 0; background: var(--color-bg);
 }
-.moment__foot { display: grid; gap: var(--space-2); width: 100%; }
+.moment > * { flex: none; }
+.moment > :first-child { margin-top: auto; }
+.moment__foot {
+  position: sticky; bottom: 0; display: grid; gap: var(--space-2); width: 100%; margin-bottom: auto;
+  padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom)); background: var(--color-bg);
+}
 .moment__headline { margin: 0; text-align: center; font-size: var(--fs-title); font-weight: 800; }
 .flip { perspective: 900px; }
 .flip__card { position: relative; width: 200px; height: 270px; transform-style: preserve-3d; }
@@ -275,6 +301,16 @@
 .flip__label { font-weight: 700; }
 .flip__grade { font-size: 72px; font-weight: 800; line-height: 1; }
 .flip__name { font-size: 17px; font-weight: 700; }
+@media (max-height: 700px) {
+  .moment { gap: var(--space-4); }
+  .flip__card { width: 148px; height: 200px; }
+  .flip__grade { font-size: 56px; }
+}
+@media (max-height: 600px) {
+  .moment { gap: var(--space-2); padding-top: var(--space-4); }
+  .flip__card { width: 120px; height: 156px; border-radius: 20px; }
+  .flip__grade { font-size: 44px; }
+}
 
 /* 승부처 and the 5-step broadcast (v2.3) */
 .board { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-5); border-radius: var(--radius-card); background: var(--color-board); color: var(--color-board-text); }
@@ -363,6 +399,7 @@
 .rewards span { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
+  .year summary svg { transition: none; }
   .flip__card--turned, .board--lit, .board__num span, .relay li, .fan__card, .fan__card.blink, .blink, .blink-once, .shake, .shaken__from, .shaken__to { animation: none; }
   .blink, .fan__card.blink { box-shadow: 0 0 0 4px var(--color-primary); }
   .shaken__from { opacity: 0; }

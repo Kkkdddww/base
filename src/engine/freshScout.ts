@@ -4,7 +4,7 @@
 
 import { FRESH_SCOUT, GRADES } from './constants.ts'
 import { MS_RUMORS, transferRumor } from './clues.ts'
-import { currentPotential, gradeIndex, potentialGrade } from './player.ts'
+import { currentOverall, currentPotential, gradeIndex, potentialGrade } from './player.ts'
 import { createRng, hashString } from './rng.ts'
 import type { Grade, Player } from './types.ts'
 
@@ -42,6 +42,11 @@ export const windowLabel = (w: PotentialWindow) => (w.exact ? w.hi : `${w.lo}~${
 
 /** Midpoint grade index of a window (for the "read the range only" policy in the sims). */
 export const windowMid = (w: PotentialWindow) => (gradeIndex(w.hi) + gradeIndex(w.lo)) / 2
+
+/** 맡기기: the best ceilings as the screen shows them (`seen`), then whoever plays best today. */
+export function pickByRange(cands: readonly Player[], n: number, seen: (p: Player) => PotentialWindow = (p) => potentialWindow(p)): string[] {
+  return [...cands].sort((a, b) => windowMid(seen(a)) - windowMid(seen(b)) || currentOverall(b) - currentOverall(a)).slice(0, n).map((p) => p.id)
+}
 
 /** The middle-school coach's line about work habits or nerves. */
 export const freshmanRumor = (p: Player) => transferRumor(createRng(hashString(`ms:${p.id}`)), p, MS_RUMORS)

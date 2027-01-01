@@ -5,7 +5,7 @@ import { track } from '../../analytics/index.ts'
 import { monthOfSchoolYear } from '../../engine/calendar.ts'
 import { POSITION_LABEL, SCHOOL_COLOR_LABEL, SYSTEMS, TRANSFER } from '../../engine/constants.ts'
 import { FACILITIES, FACILITY_IDS, nextCost } from '../../engine/facility.ts'
-import { MEMO_LABEL, openMemo } from '../../engine/memo.ts'
+import { hitRate, MEMO_LABEL, openMemo } from '../../engine/memo.ts'
 import { wantsTalk } from '../../engine/morale.ts'
 import { currentGrade } from '../../engine/player.ts'
 import {
@@ -16,7 +16,7 @@ import type { Player } from '../../engine/types.ts'
 import { TOURNAMENT_NAME } from '../../engine/tournament.ts'
 import { Avatar, Chip, EyeGauge, PlayerRow, Sheet } from '../components/common.tsx'
 import { talentView } from '../../engine/discovery.ts'
-import { betterPosition, cardFor, seesAll, traitOf } from '../format.ts'
+import { betterPosition, cardFor, percent, seesAll, traitOf } from '../format.ts'
 import { featured } from '../players.ts'
 import { useBlink, useRun } from '../gameContext.ts'
 import { clearSave } from '../storage.ts'
@@ -26,6 +26,7 @@ import { moraleOf } from '../../engine/personality.ts'
 import { Icon } from '../components/Icon.tsx'
 import { seasonGoals } from '../../engine/seasonGoal.ts'
 import { features, monthTasks, type Task } from '../unlocks.ts'
+import { Badges } from './Records.tsx'
 
 const SCHOOL_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]
 
@@ -103,10 +104,10 @@ export function Office() {
       {goals.length > 0 && (
         <section className="goals" aria-label="올해 목표">
           <span className="eyebrow">올해 목표</span>
-          {goals.map((x, i) => (
+          {goals.map((x) => (
             <span key={x.id} className={`goal ${x.done ? 'goal--done' : ''}`}>
-              {x.done ? <Icon name="check" size={16} /> : <span className="goal__dot" aria-hidden />}
-              {x.text}{i === 1 && !x.done ? <span className="faint"> · 도전</span> : null}
+              {x.done ? <Icon name="check" size={16} label="달성" /> : <span className="goal__dot" aria-hidden />}
+              {x.text}{!x.done && x.need > 1 && <span className="faint">{x.now}/{x.need}</span>}
             </span>
           ))}
         </section>
@@ -120,7 +121,7 @@ export function Office() {
           {info.tournament && (inIt ? <Chip tone="warn">대회</Chip> : <Chip tone="plain">출전 없음</Chip>)}
         </div>
         {info.decision && (month !== 3 || pendingFreshmen) && (inIt || !info.tournament) && <p className="p muted">결정할 것: {info.decision}</p>}
-        {month === 6 && user.players.some((p) => p.schoolYear === 3) && (
+        {month === 6 && inIt && user.players.some((p) => p.schoolYear === 3) && (
           <p className="p faint">3학년에게는 마지막 여름이다. 세우면 {SYSTEMS.morale ? '사기와 ' : ''}드래프트 노출이 오르고, 1·2학년을 세우면 그들이 더 빨리 큰다.</p>
         )}
         {SYSTEMS.observation && <p className="p muted">관찰 포인트 {s.observation.points}개 남음 · 선수 카드에서 관찰·포지션 테스트{open.talk ? '·면담' : ''}에 쓴다. 다음 달이면 사라진다.</p>}
@@ -334,7 +335,9 @@ function RunEnd() {
   const s = g.state
   const user = userSchool(s)
   const results = [1, 2, 3].map((y) => ({ y, text: s.bestResult[y]?.split('|')[1] ?? '-' }))
-  const drafted = s.draftHistory.filter((d) => d.pick !== null)
+  const drafted = s.draftHistory.filter((d) => d.pick !== null).sort((a, b) => a.pick! - b.pick!)
+  const calls = s.reports.flatMap((r) => r.games).flatMap((x) => x.showdowns ?? [])
+  const memo = hitRate(s.memos)
   return (
     <main className="app stack-lg">
       <section className="card stack">
@@ -345,22 +348,32 @@ function RunEnd() {
         </div>
         <ul className="list-plain">
           {results.map((r) => <li key={r.y} className="spread"><span className="muted">{r.y}년차</span><span>{r.text}</span></li>)}
+          <li className="spread"><span className="muted">감독의 눈 적중률</span><span>{memo.of > 0 ? `${percent(memo.hit, memo.of)}%` : '-'}</span></li>
+          <li className="spread"><span className="muted">승부처</span><span>{calls.length}번 중 {calls.filter((x) => x.good).length}번 성공</span></li>
+          <li className="spread"><span className="muted">명예</span><span>{s.honor}</span></li>
         </ul>
         <p className="p faint">명예의 전당에 기록했다.</p>
       </section>
+      <Badges />
       <section className="card">
-        <h2 className="h2">내가 키운 선수들</h2>
-        {s.draftHistory.map((d) => (
+        <h2 className="h2">내가 프로에 보낸 선수</h2>
+        {drafted.length === 0 && <p className="p muted">이번에는 지명된 선수가 없다.</p>}
+        {drafted.map((d) => (
           <button key={d.playerId} type="button" className="row" onClick={() => nav.push({ kind: 'draft', playerId: d.playerId })}>
             <span className="row__main">
               <span className="row__name">{d.name}</span>
               <span className="row__sub">입학 {d.entryGrade} › 졸업 {d.finalGrade}</span>
             </span>
-            <span className="muted">{d.pick !== null ? `${d.round}R` : '미지명'}</span>
+            <span className="btn-text">{d.round}라운드</span>
           </button>
         ))}
       </section>
-      <button type="button" className="btn-primary" onClick={() => { clearSave(); g.quit() }}>로비로</button>
+      <div className="dock">
+        <div className="foot-pair">
+          <button type="button" className="btn-secondary" onClick={() => { clearSave(); g.quit() }}>로비로</button>
+          <button type="button" className="btn-primary" onClick={() => g.start()}>다시 도전</button>
+        </div>
+      </div>
     </main>
   )
 }

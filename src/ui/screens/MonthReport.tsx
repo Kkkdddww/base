@@ -9,12 +9,13 @@ import { currentMonth, MONTH_INFO, userSchool, type MonthSummary } from '../../e
 import { TACTIC_LABEL } from '../../engine/showdown.ts'
 import { battingRates, era, innings, rate3, type StatLine, type TeamTotals } from '../../engine/stats.ts'
 import { hitText, rateText } from '../format.ts'
-import { combine, missLines, reportTitle } from '../report.ts'
+import { banners, combine, missLines, reportTitle } from '../report.ts'
 import type { Player, Stat } from '../../engine/types.ts'
 import { Avatar, Chip, TopBar } from '../components/common.tsx'
 import { useRun } from '../gameContext.ts'
 import { useNav } from '../nav.tsx'
 import { findPlayer } from '../players.ts'
+import { SeasonRecap } from './Records.tsx'
 
 /** One line about the ranks: change, and how it compares to what the team's strength predicts. */
 function rankLine(first: MonthSummary, last: MonthSummary): string {
@@ -34,15 +35,6 @@ function strengthLine(before: number | undefined, after: number | undefined, los
     ? `팀 전력이 ${a}에서 ${b}가 됐다 (${before.toFixed(0)} → ${after.toFixed(0)}).`
     : `팀 전력 ${before.toFixed(0)} → ${after.toFixed(0)}. ${losing ? '지는 동안에도 팀은 크고 있다' : '팀이 크고 있다'}.`
 }
-
-const GOAL_NOTE: Record<string, string> = {
-  '주말리그 첫 승': '꼴찌 학교의 첫 공식전 승리다.',
-  '전국 50위 안으로': '부임할 때는 전국 64위였다.',
-  '전국대회 예선 진출': '주말리그 조 4위 안에 들었다.',
-  '전국대회 본선 진출': '전국 8강 무대다.',
-  '전국대회 우승': '전국 꼴찌에서 3년 만에 정상.',
-}
-const goalNote = (t: string) => GOAL_NOTE[t] ?? ''
 
 const playerScore = (l: StatLine) => ({
   bat: l.pa >= 4 ? l.h + l.xbh + 3 * l.hr + l.bb + l.rbi + l.sb - 0.3 * l.k : -1,
@@ -74,7 +66,7 @@ export function MonthReportPage() {
 
   const { runYear, month } = currentMonth(s)
   const next = MONTH_INFO[month]
-  const goalsMet = reports.flatMap((r) => r.goalsMet ?? [])
+  const season = reports.find((r) => r.month === 12)
   const growthLine = strengthLine(c.first?.strengthBefore, c.last?.strengthAfter, wins * 2 < games.length)
   const growers = SYSTEMS.training ? c.growth : c.growth.slice(0, 3)
   const found = SYSTEMS.observation ? reports.flatMap((r) => r.discoveries) : []
@@ -90,12 +82,20 @@ export function MonthReportPage() {
     <main className="app app--bare stack-lg">
       <TopBar title={reportTitle(reports)} onBack={nav.back} />
 
-      {goalsMet.map((t) => (
-        <div key={t} className="goal-met">
-          올해 목표 달성 · {t}
-          <small>{goalNote(t)}</small>
+      {banners(s, reports).map((b) => (
+        <div key={b.title} className="goal-met">
+          {b.title}
+          <small>{b.note}</small>
+          {b.honor && <span>{runYear}년차 목표를 모두 이뤘다 · 명예 +{b.honor}</span>}
         </div>
       ))}
+
+      {season && (
+        <section className="card stack">
+          <h2 className="h2">{season.runYear}년차 시즌 결산</h2>
+          <SeasonRecap year={season.runYear} />
+        </section>
+      )}
 
       <section className="card stack">
         {growthLine && <p className="p" style={{ fontWeight: 700 }}>{growthLine}</p>}

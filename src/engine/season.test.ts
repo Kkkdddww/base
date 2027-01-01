@@ -300,11 +300,10 @@ describe('tiers stay apart (§7.3 "명문은 꾸준하다")', () => {
 
 describe('전학 (§7.4, v0.1 simple version)', () => {
   it('a window opens only for January and August, with a real gem, a trap and a ready player', { timeout: 60_000 }, () => {
-    const s = newGame(DATE, 21)
     let windows = 0
     let readyLooksBetter = 0
     let trapLooksAsHigh = 0
-    while (!s.finished) {
+    for (const seed of [21, 22, 23, 24]) for (const s = newGame(DATE, seed); !s.finished;) {
       const { month } = currentMonth(s)
       if (s.transferOffers) {
         windows++
@@ -330,9 +329,9 @@ describe('전학 (§7.4, v0.1 simple version)', () => {
       }
       step(s)
     }
-    expect(windows).toBe(6)
-    expect(readyLooksBetter).toBeGreaterThanOrEqual(4) // usually the ceilings are not also the best players today
-    expect(trapLooksAsHigh).toBeGreaterThanOrEqual(2) // potential alone doesn't tell the gem from the trap
+    expect(windows).toBe(4 * 6)
+    expect(readyLooksBetter / windows).toBeGreaterThanOrEqual(2 / 3) // usually the ceilings are not also the best players today (82% of windows)
+    expect(trapLooksAsHigh / windows).toBeGreaterThanOrEqual(1 / 3) // potential alone doesn't tell the gem from the trap
   })
 
   it('taking a player moves them, closes the window and benches them for 3 months', () => {

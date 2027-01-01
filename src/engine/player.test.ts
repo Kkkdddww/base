@@ -4,7 +4,7 @@ import { makePlayer } from './fixtures.ts'
 import {
   bestOtherPotential, currentGrade, currentOverall, currentPotential, effectiveAptitude, fieldOverall,
   generatePlayer, gradeIndex, mentalTier, pitcherOverall, potentialGrade, potentialValueInBand,
-  randomName, realization, rollPotentialGrade,
+  randomName, REAL_NAMES, realization, rollPotentialGrade,
 } from './player.ts'
 import { createRng, hashString, pick, uniform } from './rng.ts'
 import { FIELD_POSITIONS, type FieldPos } from './types.ts'
@@ -178,5 +178,11 @@ describe('randomName', () => {
       expect(n).toHaveLength(3)
       expect([618197431, 658639861]).not.toContain(hashString(n))
     }
+  })
+
+  it('never spells a well-known real player', () => {
+    expect(REAL_NAMES.size).toBe(291)
+    const rng = createRng(9)
+    for (let i = 0; i < 20_000; i++) expect(REAL_NAMES.has(hashString(randomName(rng)))).toBe(false)
   })
 })

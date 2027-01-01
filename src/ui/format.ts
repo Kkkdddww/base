@@ -1,5 +1,6 @@
 // Small display helpers. Hidden values (mental, effort, aptitude, r) never pass through here.
 
+import { monthAt } from '../engine/calendar.ts'
 import type { ShownCard } from '../engine/card.ts'
 import { hitRate, type Memo, type MemoTag, type Verdict } from '../engine/memo.ts'
 import { POSITION_GROUP, SYSTEMS } from '../engine/constants.ts'
@@ -57,7 +58,14 @@ export const moved = (s: GameState, p: Player) => p.lastGrade !== undefined && i
 /** "3/4 (75%)" */
 export function rateText(memos: readonly Memo[], monthIndex?: number): string {
   const { hit, of } = hitRate(memos, monthIndex)
-  return `${hit}/${of} (${of ? Math.round((100 * hit) / of) : 0}%)`
+  return `${hit}/${of} (${percent(hit, of)}%)`
+}
+export const percent = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0)
+
+/** "1년차 5월" from a run month. */
+export function monthLabel(monthIndex: number): string {
+  const { runYear, month } = monthAt(monthIndex)
+  return `${runYear}년차 ${month}월`
 }
 
 /** What came true, in the words of the shared card. */

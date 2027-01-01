@@ -19,6 +19,10 @@ describe('report → result events (§14)', () => {
       expect(ends.filter((e) => e.props.tournament === t).map((e) => e.props.year)).toEqual([1, 2, 3])
     }
     expect(of('season_complete').map((e) => e.props.year)).toEqual([1, 2, 3])
+    for (const { props } of of('season_complete')) {
+      expect(props.wins).toBe(s.reports.filter((r) => r.runYear === props.year).flatMap((r) => r.games).filter((x) => x.won).length)
+      expect(props.goals).toBe(Object.keys(s.seasonGoalsDone!).filter((k) => k.startsWith(`${props.year}:`) && !k.endsWith(':all')).length)
+    }
     expect(of('draft_result').map((e) => e.props.year)).toEqual([1, 2, 3])
     for (const d of of('draft_result')) {
       if (d.props.drafted === 0) expect(d.props.best_round).toBeNull()

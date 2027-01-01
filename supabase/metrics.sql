@@ -53,10 +53,27 @@ select f.d0, count(*) as new_visitors,
        )) as returned_d1
 from first f group by f.d0 order by f.d0 desc;
 
--- Difficulty check: tournament results by year (1st-year league should mostly be 'eliminated').
+-- Difficulty check: tournament results by year, next to the targets in CLAUDE.md §20.7.
 select props->>'year' as year, props->>'tournament' as tournament, props->>'result' as result, count(*)
 from events where name = 'tournament_end'
 group by 1, 2, 3 order by 1, 2, 4 desc;
+
+-- What a season held: wins, awakenings and goals met, by year.
+select props->>'year' as year, count(*) as seasons,
+       round(avg((props->>'wins')::numeric), 1) as wins,
+       round(avg((props->>'awakenings')::numeric), 1) as awakenings,
+       round(avg((props->>'goals')::numeric), 1) as goals
+from events where name = 'season_complete' group by 1 order by 1;
+
+-- 승부처: what managers press ('auto', 'rest' = 맡기기), and how often it was what the hint said.
+select props->>'action' as action, count(*) as pressed,
+       round(100.0 * count(*) filter (where (props->>'hintMatch')::boolean) / count(*), 1) as pct_with_hint
+from events where name = 'showdown_choice' group by 1 order by 2 desc;
+
+-- 감독 메모: guesses judged and how many were right, by tag.
+select props->>'tag' as tag, count(*) as judged,
+       round(100.0 * count(*) filter (where (props->>'hit')::boolean) / count(*), 1) as pct_hit
+from events where name = 'memo_hit' group by 1 order by 2 desc;
 
 -- Shares per run and ad demand by placement.
 select count(*) filter (where name = 'share_click')::float / nullif(count(*) filter (where name = 'run_start'), 0) as shares_per_run

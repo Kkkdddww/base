@@ -6,7 +6,7 @@ import {
   LEADS, POTENTIAL_GRADE_MIN, POTENTIAL_GRADE_VALUE, REALIZATION, START_STAT_SPREAD,
   type PotentialDistribution,
 } from './constants.ts'
-import { chance, hashString, normal, pick, uniform, type Rng } from './rng.ts'
+import { chance, createRng, hashString, normal, pick, uniform, type Rng } from './rng.ts'
 import { rollPersonality } from './personality.ts'
 import { rollTalents } from './talent.ts'
 import {
@@ -290,12 +290,35 @@ const GIVEN_A = ['민', '서', '도', '하', '지', '준', '현', '태', '우', 
 const GIVEN_B = ['준', '우', '호', '진', '현', '혁', '민', '빈', '율', '원', '석', '훈', '수', '찬', '결', '안', '겸', '온', '후', '한', '규', '범', '철', '윤', '환']
 /** Names the generator must never draw, kept as hashes so the names themselves are not in the code. */
 const BLOCKED_NAMES = new Set([618197431, 658639861])
+/** Well-known real ballplayers the three lists could spell (v2.3: no real person's name on a screen), hashed the same way. */
+export const REAL_NAMES: ReadonlySet<number> = new Set(`
+  4d8mb 9lux2 nvwy3 tulr7 v28zk 1cd10h 1yf4kv 1ygw93 23mf4a 26zfp8 2kjzhv 32t2lk 3a5g0n 3vuo7f 44fr9w 45l8r7 48ecdt 497rr0 4f5g2r
+  4g1b4p 4ueta0 50hdbz 5fmwjr 5l0etb 5mveym 5vna5k 6b6kbw 6crv6b 6nb9j1 6qf7dc 6xukiv 79lamf 7kzpog 7qrszw 7uscu3 86c2u5 8i3g67
+  92eg0i 97fica 9dtomq 9lt5hv 9nfo4b 9v6vby 9wb0cz a2czlb a6ge3c aa96rm aesd3m amrjdz avaju0 azj4ji b06ve2 bgi8zz bim2o9 bnr2oy
+  c2iz4j c4vpz3 cac2sj cv4aji d5wdq7 d8x3b3 dasq9v ddee10 de3a0c deuucg dgnlr3 di8547 e6m8b7 ea55df eu12yu euz7hw f2by0z fbshop
+  fvzvm1 fybsco g5rarm ghs000 gkv1tj gv3fv3 gwk87o h17q2f hec628 hg64tr hudxak i32sje i88bey ig87lf ippjbv j3519n jmn1tt kg0pmp
+  kkpq2r ksix9c kta1t1 ktm9cr l1nrny lmrps3 lpottv m1ze5r m2jfjw m57c5z miz2gy mn5k3l mu80so mxg0si n1ccfn oj7dgf ozodqq p2o3kj
+  p3mcbj p6z0em p82z2z p973cz pgq2os pn6rs2 pwp498 qd6v9r qn8ox8 qvkvy7 ra1hej rgk9ex roz20f rw2xtn s1i8yd sffw77 sy2ywr sz1fss
+  ti1hzn tpx22b tt0310 udkq82 unbaiv usjokn usnwdf uv7l9z uzkw5e v3tei1 v5g1f3 v8w52q vfof9k vqygnv vu3ntn vva63u vwiync w05yjj
+  wxi7c3 xfrtq7 xxjk02 xxkuib yg60z4 zes4fz zij69j zjxgie zoohvo 105iwg4 10cur0z 10ln7wb 119holw 11e4ou4 11hxorf 11vukmz 12meret
+  12z29w4 137ydfa 13axzut 1431xkj 159qn6f 15xnqcc 15yq6zv 160h1np 162xcog 16bhij9 16fxscr 16i9gym 16q8tpr 16qs6qn 16tcffm 1703zl7
+  174nijk 17fxf57 17sifyc 17xvbuc 17xvvyo 184reua 189rwxw 191a0oo 1971fgj 19n11xg 19q7fxj 1aa5m6f 1b7i742 1bf41zy 1bm7cen 1bp4x0q
+  1bu9zq3 1c09v94 1cyc942 1da3eox 1deuuxu 1diqphg 1e2kbjz 1eeyca3 1ef6tpq 1ezjk7h 1f093bv 1fcrq3m 1fip3b3 1fwas0o 1fxa90w 1g6fmmy
+  1gccvly 1gfvkmf 1gmvgqu 1goca1a 1hey44q 1hgy3ob 1hjv9d3 1ht42nv 1hwxavs 1idiqlf 1ihq7wu 1iylrk7 1iypk97 1janygb 1jn8daa 1jrgrh8
+  1jtftg4 1jw9tj4 1k10ogo 1k55fdk 1k7nc0b 1k8xknb 1kc6mm0 1kkys38 1kwjrz2 1l7lrhf 1ld01j2 1lo48gy 1lpzqz3 1mjfcpr 1mkto8m 1mn5fxf
+  1mqgn26 1mrnesq 1nmdb1z 1nnp7bv 1ns0smw 1oae6vu 1oi6k3r 1ow9z6r 1oyxs27 1pb47x6 1py3tel 1q7zcxn 1qie2xq 1qr1jo4 1qup7o7 1r5geya
+  1r9uhgj 1rbc8yp 1rnvr5h 1s5peoi 1s90zai 1sg83t0 1t1us4q 1t4ad5b 1t8frlt 1teff2f 1tgnt2v 1tm3u94 1tus8b0 1tuydbi 1tv6446 1u4yguz
+  1u76sxv 1uqwfrm 1ury0rn 1uugf4y 1uxpnz6 1v4i0ay 1v5ykiw 1vxel3q 1wi49ff 1xcp208 1xdt1xm 1xe4wbr 1xkvh1q 1xlmw53 1xwoieo 1y5psuf
+  1y842mt
+`.trim().split(/\s+/).map((x) => parseInt(x, 36)))
 const LEAD_NAMES = new Set<string>(Object.values(LEADS).map((l) => l.name))
 
 export function randomName(rng: Rng): string {
   for (;;) {
     const name = pick(rng, FAMILY) + pick(rng, GIVEN_A) + pick(rng, GIVEN_B)
-    if (!BLOCKED_NAMES.has(hashString(name)) && !LEAD_NAMES.has(name) && name[1] !== name[2]) return name
+    if (BLOCKED_NAMES.has(hashString(name)) || LEAD_NAMES.has(name) || name[1] === name[2]) continue
+    // A real player's name is drawn again from a seed of its own, so nobody else's roll moves.
+    return REAL_NAMES.has(hashString(name)) ? randomName(createRng(hashString(name))) : name
   }
 }
 

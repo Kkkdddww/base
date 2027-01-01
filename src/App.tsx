@@ -6,12 +6,14 @@ import { POSITION_LABEL } from './engine/constants.ts'
 import type { Verdict } from './engine/memo.ts'
 import { playOf } from './engine/playtime.ts'
 import type { MonthReport } from './engine/season.ts'
+import type { GoalMet } from './engine/seasonGoal.ts'
 import { HitMoment, Moment } from './ui/components/common.tsx'
 import { Icon, type IconName } from './ui/components/Icon.tsx'
 import { GameProvider } from './ui/game.tsx'
 import { useGame } from './ui/gameContext.ts'
 import { NavCtx, type Nav, type Page, type Tab } from './ui/nav.tsx'
 import { findPlayer } from './ui/players.ts'
+import { worthOpening } from './ui/report.ts'
 import { DraftCard } from './ui/screens/DraftCard.tsx'
 import { Freshmen } from './ui/screens/Freshmen.tsx'
 import { Lobby } from './ui/screens/Lobby.tsx'
@@ -69,7 +71,7 @@ function RunScreens() {
   if (seen !== g.lastReports) {
     setSeen(g.lastReports)
     setCards(g.lastReports.flatMap(turningCards))
-    if (g.lastReports.some((r) => r.games.length > 0 || r.draft.length > 0 || (r.goalsMet?.length ?? 0) > 0)) setStack([{ kind: 'report' }])
+    if (worthOpening(g.lastReports)) setStack([{ kind: 'report' }])
   }
 
   // New screen → start at the top.
@@ -107,24 +109,26 @@ function RunScreens() {
   )
 }
 
-/** A card that turns over: an awakening, a right guess, or both at once. */
-interface Turning { playerId: string; a?: Awakening; v?: Verdict }
+/** A card that turns over: an awakening, a right guess, or both at once, and the year's goal it met. */
+interface Turning { playerId: string; a?: Awakening; v?: Verdict; goal?: GoalMet }
 
 function turningCards(r: MonthReport): Turning[] {
   const hits = (r.memos ?? []).filter((v) => v.hit)
   const woke = r.awakenings ?? []
   const both = (a: Awakening) => hits.find((v) => v.tag === 'awaken' && v.playerId === a.playerId)
+  const goal = r.goalsMet?.find((x) => x.id === 'awaken')
   return [
-    ...woke.map((a) => ({ playerId: a.playerId, a, v: both(a) })),
+    ...woke.map((a, i) => ({ playerId: a.playerId, a, v: both(a), goal: i === woke.length - 1 ? goal : undefined })),
     ...hits.filter((v) => !woke.some((a) => both(a) === v)).map((v) => ({ playerId: v.playerId, v })),
   ]
 }
 
-function Turn({ card: { playerId, a, v }, onClose }: { card: Turning; onClose: () => void }) {
+function Turn({ card: { playerId, a, v, goal }, onClose }: { card: Turning; onClose: () => void }) {
   const { state } = useGame()
   const p = state && findPlayer(state, playerId)
   if (!p) return null
-  if (v) return <HitMoment v={a ? { ...v, from: a.from } : v} p={p} onClose={onClose} />
+  const met = goal && <p className="goal-met">올해 목표 달성 · {goal.text}{goal.honor && <span>명예 +{goal.honor}</span>}</p>
+  if (v) return <HitMoment v={a ? { ...v, from: a.from } : v} p={p} onClose={onClose}>{met}</HitMoment>
   if (!a) return null
   // 각성 alone: why, in one line, without naming a hidden number.
   const label = POSITION_LABEL[p.position]
@@ -132,6 +136,7 @@ function Turn({ card: { playerId, a, v }, onClose }: { card: Turning; onClose: (
     <Moment p={p} front={{ label, grade: a.from }} back={{ label: `각성 · ${label}`, grade: a.to }} gold
       headline="각성 — 카드가 금색으로 바뀌었다." action="계속" onClose={onClose}>
       <p className="p muted">{a.from} → {a.to} · {playOf(p) < 0.5 ? '기다린 시간이 카드를 바꿨다.' : '버틴 시간이 카드를 바꿨다.'}</p>
+      {met}
     </Moment>
   )
 }

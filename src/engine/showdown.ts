@@ -372,7 +372,9 @@ function ruleOn(m: Moment, g: ShowdownGame, options: readonly Option[], choice: 
 const ON_BASE = ['BB', 'E', '1B', 'XBH', 'HR']
 /** At bat: a base taken, a runner moved, a run in. In the field: an out and no run. */
 const wentWell = (p: Play, side: ShowdownSide): boolean =>
-  side === 'attack' ? p.stole ?? (p.runs > 0 || !!p.sacrificed || ON_BASE.includes(p.result ?? '')) : p.runs === 0 && (p.result === 'K' || p.result === 'OUT')
+  side === 'attack'
+    ? p.runs > 0 || (p.stole ?? (!!p.sacrificed || ON_BASE.includes(p.result ?? '')))
+    : p.runs === 0 && (p.result === 'K' || p.result === 'OUT')
 
 // ── Five lines ──────────────────────────────────────────────
 
