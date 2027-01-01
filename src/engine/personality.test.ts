@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MORALE } from './constants.ts'
+import { MORALE, SYSTEMS } from './constants.ts'
 import { makePlayer } from './fixtures.ts'
 import { checkStandingGoals, chooseGoal, conversionMorale, monthlyMorale, reachGoal, wantsTalk } from './morale.ts'
 import { personalClutch, rollPersonality, moraleGrowth, PERSONALITY_IDS, type PersonalityId } from './personality.ts'
@@ -7,6 +7,9 @@ import { generatePlayer } from './player.ts'
 import { createRng } from './rng.ts'
 import { canTalk, chooseFreshmen, convertPlayer, newGame, talkTo, userSchool } from './season.ts'
 import { pickByPotential } from './school.ts'
+
+// Off in the game since v2.3 (간절함 took its place); the code and its rules stay tested.
+SYSTEMS.morale = true
 
 describe('personality (고도화 4단계)', () => {
   it('is fixed by the player id', () => {

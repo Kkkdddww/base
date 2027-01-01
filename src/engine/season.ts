@@ -14,7 +14,9 @@ import { tickTraining, trainingMultipliers } from './mastery.ts'
 import {
   gameEvidence, newObservation, observe, refreshObservation, type ObservationKind, type ObservationResult, type ObservationState,
 } from './observation.ts'
-import { FACILITY, MORALE, RANK_POINTS, RIVALRY, STARTING_ROSTER, TRANSFER } from './constants.ts'
+import { CARD, FACILITY, LAST_SEASON, MORALE, RANK_POINTS, RIVALRY, STARTING_ROSTER, SYSTEMS, TRANSFER } from './constants.ts'
+import { openMonth, rollCondition, rollDesire, shownCard, type Awakening, type ShownCard } from './card.ts'
+import { leadOf, makeLeads } from './leads.ts'
 import {
   facilityGrowth, facilityStats, fatigueCarry, nextCost, noFacilities, observationBonus, type Facilities, type FacilityId,
 } from './facility.ts'
@@ -29,7 +31,7 @@ import { bestOtherPotential, currentOverall, currentPotential, gradeIndex, pitch
 import { createRng, deriveSeed, hashString, shuffle } from './rng.ts'
 import {
   aiFreshmen, assignRoles, autoLineup, recordBattery, createSchools, dailyCandidates, existingMembers, fillPositions, laterCandidates, reputationFromRank,
-  pickByCurrent, startersOf, type Region, type School,
+  pickByCurrent, startersOf, supportMembers, type Region, type School,
 } from './school.ts'
 import { teamStrength } from './strength.ts'
 import {
@@ -38,7 +40,7 @@ import {
 } from './tournament.ts'
 import type { FieldPos, Lineup, Month, Player, Position, SchoolYear, Stat, Tactics } from './types.ts'
 
-export const SAVE_VERSION = 5
+export const SAVE_VERSION = 6
 export const RUN_MONTHS = 36
 
 export interface GameSummary {
@@ -67,6 +69,8 @@ export interface MonthReport {
   summary?: MonthSummary
   /** Season goals met this month (seasonGoal.ts). */
   goalsMet?: string[]
+  /** 각성 at the start of the month that follows (card.ts). */
+  awakenings?: Awakening[]
 }
 
 /** What the month report screen shows besides the lines (월간 결산). */
@@ -176,11 +180,20 @@ export function chooseFreshmen(state: GameState, ids: readonly string[]): void {
   }
   userSchool(state).players.push(...chosen)
   state.freshmanCandidates = null
+  for (const p of chosen) joinTeam(state, p)
   assignGoals(state)
+}
+
+/** A player's first card with us: 간절함 and, after the first month of a run, this month's condition. */
+function joinTeam(state: GameState, p: Player): void {
+  const l = lineupFor(state, userSchool(state))
+  p.desire = rollDesire(state.runSeed, p, !startersOf(l).has(p.id))
+  if (state.monthIndex > 0) p.condition = rollCondition(state.runSeed, state.monthIndex, p)
 }
 
 /** A new school year: every player of ours picks a goal (morale.ts). Players who arrive later pick one on arrival. */
 function assignGoals(state: GameState, only?: Player): void {
+  if (!SYSTEMS.morale) return
   const team = userSchool(state).players
   const starters = startersOf(autoLineup(team.filter((p) => isEligible(state, p))))
   const { runYear } = currentMonth(state)
@@ -191,7 +204,7 @@ function assignGoals(state: GameState, only?: Player): void {
 export function convertPlayer(state: GameState, playerId: string, to: Position): void {
   const p = userSchool(state).players.find((x) => x.id === playerId)
   if (!p || p.position === to) return
-  conversionMorale(p, to)
+  if (SYSTEMS.morale) conversionMorale(p, to)
   changePosition(p, to, currentMonth(state).month)
 }
 
@@ -279,6 +292,7 @@ export function acceptTransfer(state: GameState, playerId: string): Player {
   offer.player.transfer = { from: offer.school.name, monthIndex: state.monthIndex }
   userSchool(state).players.push(offer.player)
   state.transferOffers = null
+  joinTeam(state, offer.player)
   assignGoals(state, offer.player)
   return offer.player
 }
@@ -289,18 +303,18 @@ export const isEligible = (state: GameState, p: Player) =>
 
 /** Month events and decisions (§7.1), for the office screen and "다음 대회까지 넘기기". */
 export const MONTH_INFO: Record<Month, { event: string; decision: string | null; tournament: TournamentId | null }> = {
-  3: { event: '신입생 입부', decision: '잠재력 확인, 포지션 배치', tournament: null },
+  3: { event: '신입생 입부', decision: '신입생 선택, 포지션 배치', tournament: null },
   4: { event: '주말리그 개막', decision: '주전 확정', tournament: 'league' },
   5: { event: '주말리그', decision: null, tournament: 'league' },
   6: { event: '전국대회 예선', decision: '에이스 지정, 3학년의 마지막 여름 기용', tournament: 'qualifier' },
   7: { event: '전국대회 본선', decision: null, tournament: 'national' },
-  8: { event: '여름 훈련', decision: '훈련 방향', tournament: null },
+  8: { event: '여름 훈련', decision: null, tournament: null },
   9: { event: '프로 드래프트', decision: null, tournament: null },
   10: { event: '가을 대회', decision: '새 에이스 지정', tournament: 'fall' },
   11: { event: '진로 정리', decision: null, tournament: null },
   12: { event: '시즌 결산', decision: null, tournament: null },
   1: { event: '겨울 훈련', decision: null, tournament: null },
-  2: { event: '동계훈련', decision: '포지션 전향, 훈련 방향', tournament: null },
+  2: { event: '동계훈련', decision: '포지션 전향', tournament: null },
 }
 
 /** Growth callback used when aging AI rosters at creation (starter growth, no focus). */
@@ -337,7 +351,9 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
   // Other weak schools are made stronger than the user's best possible picks (64th at start).
   const best = cands.filter((p) => pickByCurrent(cands).includes(p.id))
   const schools = createSchools(runSeed, [...existing, ...best], ageGrow)
-  userOf(schools).players = existing
+  // v2.3: our 20 = the five leads + 8 members + 7 freshmen (from a seed of their own).
+  const members = supportMembers(createRng(deriveSeed(runSeed, 0x20)))
+  userOf(schools).players = [...makeLeads(), ...members]
   const rivalId = pickRival(schools)
   markScoutingSchools(schools, runSeed, rivalId)
   // Aging AI rosters used the growth function, which logs careers; start everyone clean.
@@ -373,12 +389,12 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     leagueQualified: {},
     qualifierFinalists: {},
     points: {},
-    lastPoints: {},
+    lastPoints: lastSeasonPoints(schools),
     rank: {},
     draftHistory: [],
     alumni: [],
-    clues: tutorialHint(existing),
-    tutorialId: tutorialHint(existing)[0]?.playerId ?? null,
+    clues: tutorialHint(members),
+    tutorialId: tutorialHint(members)[0]?.playerId ?? null,
     reports: [],
     bestResult: {},
     discovery: {},
@@ -390,10 +406,32 @@ export function newGame(dateSeed: number, runSeed: number): GameState {
     finished: false,
   }
   updateRanks(state)
+  for (const p of members) joinTeam(state, p)
   return state
 }
 
+/** Last season's points, so the run opens with us 64th ("지난해 성적") whoever is on the team now. */
+function lastSeasonPoints(schools: School[]): Record<string, number> {
+  return Object.fromEntries(schools.filter((s) => !s.isUser).map((s) =>
+    [s.id, Math.max(LAST_SEASON.min, Math.round(teamStrength(autoLineup(s.players)).total - LAST_SEASON.strengthFrom))]))
+}
+
 // ── Lineups ─────────────────────────────────────────────────
+
+/** Our recommended order bats the [부담] lead 4th; the manager can move him out of it. */
+function seatCleanup(batters: Player[]): void {
+  const at = batters.findIndex((p) => leadOf(p)?.trait === '부담')
+  const four = CARD.cleanupSlot
+  if (at >= 0 && at !== four && batters[four]) [batters[at], batters[four]] = [batters[four], batters[at]]
+}
+
+/** Who bats 4th for us right now. */
+export const cleanupId = (state: GameState): string | undefined => lineupFor(state, userSchool(state)).batters[CARD.cleanupSlot]?.id
+
+/** The card of one of our players as it looks this month (card.ts). */
+export function cardOf(state: GameState, p: Player, cleanup = cleanupId(state)): ShownCard {
+  return shownCard(p, { month: currentMonth(state).month, cleanup: p.id === cleanup })
+}
 
 export function lineupFor(state: GameState, s: School): Lineup {
   if (!s.isUser) {
@@ -408,10 +446,9 @@ export function lineupFor(state: GameState, s: School): Lineup {
   l.tactics = state.tactics
   const setup = state.setupIds.map((id) => l.bullpen.find((p) => p.id === id)).filter((p): p is Player => !!p)
   if (setup.length) l.setup = setup
-  if (state.battingOrder) {
-    const pos = new Map(state.battingOrder.map((id, i) => [id, i]))
-    if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
-  }
+  const pos = new Map((state.battingOrder ?? []).map((id, i) => [id, i]))
+  if (l.batters.every((p) => pos.has(p.id))) l.batters.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!)
+  else seatCleanup(l.batters)
   return l
 }
 
@@ -526,7 +563,7 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   // Budget: a little every month, more for results (고도화 7단계).
   state.budget += FACILITY.monthlyIncome + FACILITY.perRankPoint * ((state.points[user.id] ?? 0) - pointsBefore)
   // Rival games (official ones this month, and the November 정기전).
-  const rival = state.schools.find((x) => x.id === state.rivalId)
+  const rival = SYSTEMS.rival ? state.schools.find((x) => x.id === state.rivalId) : undefined
   const played = [...book.userGames]
   if (rival) {
     const vsRival = book.userGames.filter((g) => g.opponent === rival.name)
@@ -661,8 +698,10 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
   state.lastStrength = ours
   report.goalsMet = checkSeasonGoals(state, runYear)
 
-  monthlyMorale(user.players, { month, monthIndex: state.monthIndex, starters: ourStarters })
-  report.lines.push(...checkStandingGoals(user.players))
+  if (SYSTEMS.morale) {
+    monthlyMorale(user.players, { month, monthIndex: state.monthIndex, starters: ourStarters })
+    report.lines.push(...checkStandingGoals(user.players))
+  }
 
   // ④ Clues.
   report.clues = monthlyScenes(rng, user.players, runYear, month)
@@ -734,6 +773,13 @@ export function advanceMonth(state: GameState, expectedMonthIndex?: number): Mon
     state.points = {}
     state.aceId = null
     state.battingOrder = null
+  }
+  // The coming month's cards (v2.3): 간절함, conditions, awakenings.
+  if (!state.finished) {
+    report.awakenings = openMonth(user.players, {
+      runSeed: state.runSeed, monthIndex: state.monthIndex, month: currentMonth(state).month, playedYear: runYear, cleanupId: cleanupId(state),
+      played: { games: played.length, won: played.filter((g) => g.won).length, appeared: new Set(Object.keys(monthLines)) },
+    })
   }
   if (!state.finished) refreshObservation(state.observation, state.monthIndex, currentMonth(state).runYear, observationBonus(state.facilities))
   state.rngState = rng.state()

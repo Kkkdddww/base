@@ -50,22 +50,22 @@ describe('new game (§4.7, §7.3)', () => {
     expect(Object.fromEntries(tiers)).toEqual({ weak: 16, elite: 8, strong: 16, mid: 24 })
   })
 
-  it('user school: 19 players, 12 existing (6+6) + 7 freshmen, every position covered', () => {
-    expect(user.players).toHaveLength(19)
-    expect(user.players.filter((p) => p.schoolYear === 3)).toHaveLength(6)
-    expect(user.players.filter((p) => p.schoolYear === 2)).toHaveLength(6)
-    expect(user.players.filter((p) => p.schoolYear === 1)).toHaveLength(7)
+  it('user school: 20 players = 5 leads + 8 members + 7 freshmen, every position covered (v2.3)', () => {
+    expect(user.players).toHaveLength(20)
+    expect(user.players.filter((p) => p.schoolYear === 3)).toHaveLength(5)
+    expect(user.players.filter((p) => p.schoolYear === 2)).toHaveLength(7)
+    expect(user.players.filter((p) => p.schoolYear === 1)).toHaveLength(8)
     for (const pos of ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'] as const) expect(user.players.some((p) => p.position === pos)).toBe(true)
     expect(user.players.filter((p) => p.position === 'P').length).toBeGreaterThanOrEqual(4)
   })
 
-  it('starts 64th with strength about 32', () => {
+  it('starts 64th by last season\'s results, with strength about 46 thanks to the leads', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const g = newGame(DATE, seed)
       expect(g.rank.user).toBe(64)
       const st = teamStrength(lineupFor(g, userSchool(g))).total
-      expect(st).toBeGreaterThan(29)
-      expect(st).toBeLessThan(36)
+      expect(st).toBeGreaterThan(42)
+      expect(st).toBeLessThan(50)
     }
   })
 
@@ -102,7 +102,7 @@ describe('오늘의 신입생 (§2, §4.7)', () => {
     expect(() => chooseFreshmen(s, ids.slice(0, 6))).toThrow()
     expect(() => chooseFreshmen(s, ['x', ...ids.slice(0, 6)])).toThrow()
     chooseFreshmen(s, ids.slice(0, 7))
-    expect(userSchool(s).players).toHaveLength(19)
+    expect(userSchool(s).players).toHaveLength(20)
     expect(s.freshmanCandidates).toBeNull()
     advanceMonth(s)
   })

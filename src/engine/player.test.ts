@@ -6,7 +6,7 @@ import {
   generatePlayer, gradeIndex, mentalTier, pitcherOverall, potentialGrade, potentialValueInBand,
   randomName, realization, rollPotentialGrade,
 } from './player.ts'
-import { createRng, pick, uniform } from './rng.ts'
+import { createRng, hashString, pick, uniform } from './rng.ts'
 import { FIELD_POSITIONS, type FieldPos } from './types.ts'
 
 describe('grades (§4.2)', () => {
@@ -176,7 +176,7 @@ describe('randomName', () => {
     for (let i = 0; i < 5000; i++) {
       const n = randomName(rng)
       expect(n).toHaveLength(3)
-      expect(n).not.toBe('정민용')
+      expect([618197431, 658639861]).not.toContain(hashString(n))
     }
   })
 })

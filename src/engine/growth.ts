@@ -72,7 +72,9 @@ export function applyMonthlyGrowth(p: Player, ctx: GrowthContext): Partial<Recor
     for (const k of keys) {
       const s = values[k]
       const perStat = (ctx.statMultipliers ? ctx.statMultipliers[k] ?? 1 : focusModifier(k, ctx.focus ?? p.focus)) * (ctx.statExtra?.[k] ?? 1)
-      const next = grownValue(s, r, base * perStat)
+      // 각성 can lift a stat past its usual target: it holds there instead of sliding back.
+      const grown = grownValue(s, r, base * perStat)
+      const next = p.awakened ? Math.max(s.cur, grown) : grown
       gains[k] = next - s.cur
       s.cur = next
     }

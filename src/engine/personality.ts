@@ -2,7 +2,7 @@
 // effort with a seeded roll of its own: a clue that leans the right way, never the answer (§9).
 // No new hidden numbers: everything here reads mental, effort and potential.
 
-import { MORALE, PERSONALITY } from './constants.ts'
+import { MORALE, PERSONALITY, SYSTEMS } from './constants.ts'
 import { createRng, hashString } from './rng.ts'
 import type { Player } from './types.ts'
 
@@ -56,6 +56,7 @@ export const is = (p: Player, id: PersonalityId) => p.personality === id
 export const moraleOf = (p: Player) => p.morale ?? 0
 
 export function addMorale(p: Player, n: number): void {
+  if (!SYSTEMS.morale) return // v2.3: 간절함 (card.ts) took its place
   p.morale = Math.max(MORALE.min, Math.min(MORALE.max, moraleOf(p) + n))
 }
 

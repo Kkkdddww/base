@@ -90,6 +90,12 @@ export interface Player {
   goalsDone?: string[]
   /** Official-game records by run year (우리 학교 선수만, stats.ts). */
   stats?: Record<number, StatLine>
+  /** 컨디션 this month, 0.90–1.10 (card.ts, our school). Missing = 1. */
+  condition?: number
+  /** 간절함 0–100 (card.ts, our school). Hidden: never shown as a number. */
+  desire?: number
+  /** His last 각성: when, and the card before → after. */
+  awakened?: { monthIndex: number; from: string; to: string }
   career: Career
 }
 

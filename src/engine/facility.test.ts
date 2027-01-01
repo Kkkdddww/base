@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { FACILITY, OBSERVATION } from './constants.ts'
+import { FACILITY, OBSERVATION, SYSTEMS } from './constants.ts'
 import { facilityGrowth, facilityStats, fatigueCarry, nextCost, noFacilities } from './facility.ts'
 import { advanceMonth, buildFacility, chooseFreshmen, newGame, userSchool } from './season.ts'
 import { pickByPotential } from './school.ts'
+
+// Off in the game since v2.3; the code and its rules stay tested.
+SYSTEMS.rival = true
 
 describe('facilities (고도화 7단계)', () => {
   it('each level costs more; the top level has no next cost', () => {

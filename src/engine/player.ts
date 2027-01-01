@@ -3,10 +3,10 @@
 import {
   ADAPTATION, APTITUDE, CAP_STAT_SD, CURRENT_GRADE_MIN, GRADES, GROWTH_TYPE_SHARE, HIDDEN_STAT,
   MENTAL_TIER, OFF_ROLE_CAP_DROP, PITCHER_WEIGHTS, POSITION_GROUP, POSITION_WEIGHTS,
-  POTENTIAL_GRADE_MIN, POTENTIAL_GRADE_VALUE, REALIZATION, START_STAT_SPREAD,
+  LEADS, POTENTIAL_GRADE_MIN, POTENTIAL_GRADE_VALUE, REALIZATION, START_STAT_SPREAD,
   type PotentialDistribution,
 } from './constants.ts'
-import { chance, normal, pick, uniform, type Rng } from './rng.ts'
+import { chance, hashString, normal, pick, uniform, type Rng } from './rng.ts'
 import { rollPersonality } from './personality.ts'
 import { rollTalents } from './talent.ts'
 import {
@@ -288,12 +288,14 @@ export function emptyCareer(): Career {
 const FAMILY = ['김', '이', '박', '최', '정', '강', '조', '윤', '장', '임', '한', '오', '서', '신', '권', '황', '안', '송', '류', '홍', '전', '고', '문', '양', '손', '배', '백', '허', '남', '노']
 const GIVEN_A = ['민', '서', '도', '하', '지', '준', '현', '태', '우', '건', '시', '은', '재', '유', '승', '성', '동', '한', '주', '규', '진', '영', '선', '찬', '호']
 const GIVEN_B = ['준', '우', '호', '진', '현', '혁', '민', '빈', '율', '원', '석', '훈', '수', '찬', '결', '안', '겸', '온', '후', '한', '규', '범', '철', '윤', '환']
-const BLOCKED_NAMES = new Set(['정민용'])
+/** Names the generator must never draw, kept as hashes so the names themselves are not in the code. */
+const BLOCKED_NAMES = new Set([618197431, 658639861])
+const LEAD_NAMES = new Set<string>(Object.values(LEADS).map((l) => l.name))
 
 export function randomName(rng: Rng): string {
   for (;;) {
     const name = pick(rng, FAMILY) + pick(rng, GIVEN_A) + pick(rng, GIVEN_B)
-    if (!BLOCKED_NAMES.has(name) && name[1] !== name[2]) return name
+    if (!BLOCKED_NAMES.has(hashString(name)) && !LEAD_NAMES.has(name) && name[1] !== name[2]) return name
   }
 }
 

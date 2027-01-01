@@ -1,7 +1,28 @@
 // Every tunable number in the engine lives here (CLAUDE.md §3).
 // Section numbers refer to CLAUDE.md. Change a value → the matching test should catch it.
 
+import type { PersonalityId } from './personality.ts'
 import type { BatStat, FieldPos, GrowthType, PitchStat, PosGroup } from './types.ts'
+
+// ── v2.3: systems taken off the screen (the code stays) ─────
+/**
+ * true brings a system back, engine and screen together. Tests of the old systems switch theirs on
+ * in their own file. Hidden talents keep working in games either way; only the screens about them go.
+ */
+export const SYSTEMS = {
+  /** 관찰 포인트·관찰 3종·특화 훈련·재능 발견 → 포지션 테스트, 감독 메모. */
+  observation: false,
+  /** 작전 · 필승조·마무리·대타 지정 · 에이스 아끼기 → 승부처. */
+  tactics: false,
+  /** 사기 · 개인 목표 · 면담 → 간절함. */
+  morale: false,
+  /** 훈련 방향 화면 (추천 훈련은 늘 자동). */
+  training: false,
+  /** 학교 시설과 지원금. */
+  facility: false,
+  /** 라이벌 전적과 11월 정기전. */
+  rival: false,
+}
 
 // ── §4.2 Grades ──────────────────────────────────────────────
 export const GRADES = ['S', 'A', 'B', 'C', 'D', 'E', 'F'] as const
@@ -511,3 +532,125 @@ export const RIVALRY = {
 } as const
 
 export const SCHOOL_COLOR_LABEL = { pitching: '투수 왕국', hitting: '타격 학교', running: '발야구', defense: '수비 야구' } as const
+
+// ── v2.3: cards that move (card.ts, leads.ts) ───────────────
+/** 표시 능력 = 현재 × 컨디션 × 멘탈계수 × 부담계수, shown within one grade of the real one. */
+export const CARD = {
+  condMin: 0.9,
+  condMax: 1.1,
+  /** 멘탈계수 = mentalBase + mentalSpan × 멘탈/100 (50 → 1.00). */
+  mentalBase: 0.88,
+  mentalSpan: 0.24,
+  /** 부담치 stays within ± this. [부담] takes all of it while he bats 4th. */
+  pressure: 0.08,
+  /** Everyone else under pressure: per mental point away from 50. */
+  pressurePerMental: 0.002,
+  /** A factor this far from 1 is worth a note on the card ("컨디션 ↓", "부담"). */
+  noteFrom: 0.04,
+  cleanupSlot: 3,
+  /** Official games (the 4번 타자 feels them) and the knockout months (everyone does). */
+  gameMonths: [4, 5, 6, 7, 10],
+  bigMonths: [6, 7, 10],
+} as const
+
+/** 간절함 (hidden, 0–100): grows on the bench and in hard months, spent by 각성. */
+export const DESIRE = {
+  start: [30, 60],
+  startBench: 20,
+  startSenior: 10,
+  /** A month with official games he sat out / one he played in where the team won half or less. */
+  bench: 3,
+  crisis: 5,
+} as const
+
+/** 각성 (checked at the start of every month; our school only). */
+export const AWAKEN = {
+  desire: 80,
+  /** Official games played this school year. */
+  games: 3,
+  mental: 60,
+  /** Months in a row with at least `growth` (sum of his stats). */
+  months: 2,
+  growth: 2,
+  /** Added to every stat of his position, never past the ceiling. More within the range if that turns the grade. */
+  gain: [6, 10],
+  /** Too close to his ceiling to rise this much overall: no awakening (간절함 stays). */
+  minRise: 3,
+  cost: 30,
+} as const
+
+/** 감독의 눈: opens one player's ceiling. Free uses, then ads, per device and KST day. */
+export const EYE = { freePerDay: 3, maxPerDay: 5 } as const
+
+type Span = readonly [start: number, cap: number]
+export interface LeadDef {
+  name: string
+  schoolYear: 1 | 2 | 3
+  position: FieldPos | 'P'
+  /** Shown on the card in brackets. */
+  trait: string
+  personality: PersonalityId
+  captain?: boolean
+  /** Pitchers' card label (우완 / 좌완). Flavor only. */
+  hand: '우완' | '좌완'
+  /** 컨디션 기복: his condition leans to either end. */
+  moody?: boolean
+  mental: number
+  effort: number
+  desire: number
+  bat: Record<BatStat, Span>
+  pitch: Record<PitchStat, Span>
+  /** Hidden position aptitudes where they differ from own 1.0 / elsewhere 0.85. */
+  aptitude: Partial<Record<FieldPos, number>>
+}
+/**
+ * 주연 5명: the same five in every run. Start values are set so the cards read as designed at
+ * condition 1.00: 백도현 C+ · 유건 B (천장 S) · 남기훈 E+ · 송태오 외야 C / 포수 A · 임서율 A−.
+ */
+export const LEADS = {
+  baek: {
+    name: '백도현', schoolYear: 3, position: 'P', trait: '끈기', personality: 'hardWorker', captain: true, hand: '우완',
+    mental: 82, effort: 75, desire: 70,
+    pitch: { velo: [48, 66], control: [58, 76], breaking: [52, 70], stamina: [60, 76] },
+    bat: { contact: [30, 50], power: [32, 50], defense: [40, 52], speed: [34, 42], arm: [50, 62] },
+    aptitude: {},
+  },
+  yu: {
+    name: '유건', schoolYear: 1, position: 'P', trait: '미개화', personality: 'genius', hand: '좌완', moody: true,
+    mental: 63, effort: 90, desire: 45,
+    pitch: { velo: [72, 94], control: [56, 86], breaking: [60, 88], stamina: [62, 84] },
+    bat: { contact: [24, 42], power: [26, 44], defense: [30, 44], speed: [40, 50], arm: [66, 84] },
+    aptitude: {},
+  },
+  nam: {
+    name: '남기훈', schoolYear: 2, position: 'CF', trait: '만년 벤치', personality: 'hardWorker', hand: '우완',
+    mental: 60, effort: 80, desire: 92,
+    bat: { contact: [20, 40], power: [16, 30], defense: [40, 54], speed: [70, 80], arm: [30, 42] },
+    pitch: { velo: [26, 36], control: [26, 36], breaking: [22, 32], stamina: [34, 46] },
+    aptitude: {},
+  },
+  song: {
+    name: '송태오', schoolYear: 2, position: 'RF', trait: '구심점', personality: 'leader', hand: '우완',
+    mental: 75, effort: 65, desire: 55,
+    bat: { contact: [44, 58], power: [42, 56], defense: [78, 86], speed: [44, 52], arm: [80, 88] },
+    pitch: { velo: [44, 58], control: [28, 40], breaking: [24, 36], stamina: [36, 48] },
+    aptitude: { RF: 0.916, LF: 0.9, CF: 0.85, C: 1.084, SS: 0.78, '2B': 0.78, '3B': 0.78, '1B': 0.8 },
+  },
+  im: {
+    name: '임서율', schoolYear: 2, position: '1B', trait: '부담', personality: 'fragile', hand: '우완',
+    mental: 45, effort: 60, desire: 50,
+    bat: { contact: [75, 84], power: [76, 88], defense: [64, 72], speed: [48, 54], arm: [46, 54] },
+    pitch: { velo: [34, 44], control: [30, 40], breaking: [26, 36], stamina: [36, 46] },
+    aptitude: {},
+  },
+} as const satisfies Record<string, LeadDef>
+export type LeadId = keyof typeof LEADS
+
+/**
+ * The other 8 members beside the leads (v2.3): 3학년 포수·내야 2·중견수, 2학년 투수·내야 1·좌익·우익.
+ * 임서율 holds 1루. The 중견수 starts a grade above 남기훈's card, so playing 남기훈 is a real choice.
+ */
+export const SUPPORT = { centerField: 43, centerFieldCapMin: 50 } as const
+
+/** Other schools start with last season's points from their strength, so ours opens 64th ("지난해 성적"). */
+export const LAST_SEASON = { strengthFrom: 38, min: 1 } as const

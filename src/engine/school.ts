@@ -2,7 +2,7 @@
 
 import {
   CANDIDATE_CURRENT, CANDIDATE_POTENTIAL, REPUTATION, FRESHMAN_CURRENT, FRESHMAN_POTENTIAL, ELITE_FRESHMAN_POTENTIAL, REGIONS, SCHOOL_COLORS, SCHOOL_ROSTER,
-  STARTING_ROSTER, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type PotentialDistribution, type Tier,
+  STARTING_ROSTER, SUPPORT, TIER_COUNTS, TIER_STRENGTH, USER_START_MARGIN, type PotentialDistribution, type Tier,
 } from './constants.ts'
 import { changePosition } from './growth.ts'
 import {
@@ -119,27 +119,20 @@ function candidates(rng: Rng, reputation = 0): Player[] {
 
 export const isGem = (p: Player) => currentOverall(p) < 30 && gradeIndex(potentialGrade(currentPotential(p))) <= gradeIndex('A')
 
-/** The 12 existing members of the user's school (§4.7). */
-export function existingMembers(rng: Rng): Player[] {
+/** One existing member: a low ceiling (at most one ≥65 per `good` counter) and a modest current overall. */
+function member(rng: Rng, year: 2 | 3, role: FieldPos | 'P', good: { n: number }, mean: number = STARTING_ROSTER.currentMean[year], capMin = 38): Player {
   const S = STARTING_ROSTER
-  const out: Player[] = []
-  let good = 0
-  // Distinct positions so the 12 existing members cover all 8 spots (§4.7 table: 4 IF, 3 OF).
-  const infield = shuffle(rng, INFIELD)
-  const outfield = shuffle(rng, OUTFIELD)
-  for (const [year, group, count] of S.existing) {
-    for (let i = 0; i < count; i++) {
-      const role: FieldPos | 'P' = group === 'P' ? 'P' : group === 'C' ? 'C' : group === 'IF' ? infield.pop() ?? pick(rng, INFIELD) : outfield.pop() ?? pick(rng, OUTFIELD)
-      let cap = clamp(normal(rng, S.capMean, S.capSd), 38, 70)
-      if (cap >= 65) {
-        if (good >= S.maxGoodPotential) cap = uniform(rng, 50, 64)
-        else good++
-      }
-      const current = clamp(normal(rng, S.currentMean[year], S.currentSd), 22, cap - 5)
-      out.push(generatePlayer(rng, { schoolYear: year, role, potential: cap, current, misplaced: false }))
-    }
+  let cap = clamp(normal(rng, S.capMean, S.capSd), capMin, 70)
+  if (cap >= 65) {
+    if (good.n >= S.maxGoodPotential) cap = uniform(rng, 50, 64)
+    else good.n++
   }
-  // Conversion tutorial: one 2nd-year fielder is misplaced with a 2-grade better position.
+  const current = clamp(normal(rng, mean, S.currentSd), 22, cap - 5)
+  return generatePlayer(rng, { schoolYear: year, role, potential: cap, current, misplaced: false })
+}
+
+/** Conversion tutorial (§4.7): reroll one 2nd-year fielder until another position is 2 grades better. */
+function misplaceOne(rng: Rng, out: Player[]): void {
   const idx = out.findIndex((p) => p.schoolYear === 2 && p.position !== 'P')
   for (let tries = 0; tries < 200; tries++) {
     const p = out[idx]
@@ -151,6 +144,39 @@ export function existingMembers(rng: Rng): Player[] {
       break
     }
   }
+}
+
+/** The 8 members beside the leads (v2.3, SUPPORT). One 2nd-year infielder hides a better position. */
+export function supportMembers(rng: Rng): Player[] {
+  const good = { n: 0 }
+  const [a, b, c] = shuffle(rng, ['2B', '3B', 'SS'] as const)
+  const out = [
+    member(rng, 3, 'C', good), member(rng, 3, a, good), member(rng, 3, b, good),
+    member(rng, 3, 'CF', good, SUPPORT.centerField, SUPPORT.centerFieldCapMin),
+    member(rng, 2, 'P', good), member(rng, 2, c, good), member(rng, 2, 'LF', good), member(rng, 2, 'RF', good),
+  ]
+  misplaceOne(rng, out)
+  return out
+}
+
+/**
+ * The 12 existing members before v2.3 (§4.7). Since the leads took their place they only set the floor
+ * the weak schools are made above, so the other 63 schools stay exactly as they were measured.
+ */
+export function existingMembers(rng: Rng): Player[] {
+  const S = STARTING_ROSTER
+  const out: Player[] = []
+  const good = { n: 0 }
+  // Distinct positions so the 12 existing members cover all 8 spots (§4.7 table: 4 IF, 3 OF).
+  const infield = shuffle(rng, INFIELD)
+  const outfield = shuffle(rng, OUTFIELD)
+  for (const [year, group, count] of S.existing) {
+    for (let i = 0; i < count; i++) {
+      const role: FieldPos | 'P' = group === 'P' ? 'P' : group === 'C' ? 'C' : group === 'IF' ? infield.pop() ?? pick(rng, INFIELD) : outfield.pop() ?? pick(rng, OUTFIELD)
+      out.push(member(rng, year, role, good))
+    }
+  }
+  misplaceOne(rng, out)
   return out
 }
 
