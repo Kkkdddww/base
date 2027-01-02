@@ -2,11 +2,16 @@
 
 import { createTracker, referrerHost } from './track.ts'
 
+/** Only looking at `localStorage` throws where the browser blocks storage; the game must still open there. */
+function storage(): Storage | undefined {
+  try { return localStorage } catch { return undefined }
+}
+
 export const tracker = createTracker({
   url: import.meta.env.VITE_SUPABASE_URL as string | undefined,
   anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined,
   appVersion: __APP_VERSION__,
-  storage: typeof localStorage !== 'undefined' ? localStorage : undefined,
+  storage: storage(),
   debug: import.meta.env.DEV,
 })
 

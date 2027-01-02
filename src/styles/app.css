@@ -111,6 +111,7 @@
 }
 .callout { border-radius: 16px; padding: var(--space-4); background: var(--color-primary-bg); color: var(--color-primary-strong); display: grid; gap: var(--space-2); }
 .callout--warn { background: var(--color-warn-bg); color: var(--color-warn); }
+.callout + main { margin-top: var(--space-4); }
 
 /* Player card */
 .pos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }

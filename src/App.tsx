@@ -80,7 +80,7 @@ function RunScreens() {
   const page = stack[stack.length - 1]
   return (
     <NavCtx.Provider value={nav}>
-      {g.saveFailed && <p className="callout callout--warn p" role="status">기기 저장 공간이 부족해 진행이 저장되지 않았다.</p>}
+      {g.saveFailed && <p className="callout callout--warn p" role="status">기기에 저장하지 못했다. 창을 닫으면 진행한 내용이 사라질 수 있다.</p>}
       {g.scene ? <ShowdownTurn /> : page ? (
         page.kind === 'player' ? <PlayerCard key={page.id} id={page.id} />
           : page.kind === 'draft' ? <DraftCard playerId={page.playerId} />

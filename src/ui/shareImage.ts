@@ -89,16 +89,16 @@ function wrap(x: CanvasRenderingContext2D, text: string, max: number): string[] 
   return out
 }
 
-/** Share sheet when the browser can share files; otherwise download. */
+/** Share sheet when the browser can share files; a download when it can't or refuses. */
 export async function shareOrDownload(blob: Blob, filename: string): Promise<void> {
   const file = new File([blob], filename, { type: 'image/png' })
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] })
       return
-    } catch {
-      /* cancelled: fall through to nothing */
-      return
+    } catch (e) {
+      // Closed by the player: done. Refused (the tap too long ago, a frame without the right): download it.
+      if (e instanceof DOMException && e.name === 'AbortError') return
     }
   }
   const url = URL.createObjectURL(blob)
